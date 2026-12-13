@@ -1,5 +1,7 @@
 # Montaje de conexiones ESP32 — Zunpi
 
+El [manual Zunpi 0.4.0](Manual_Zunpi.pdf) describe el firmware actual. B1 inicia, pausa o reanuda. B2 reinicia la ronda. B3 corto vuelve al inicio de la sala y B3 largo cambia la página del OLED.
+
 Documento técnico para cablear el ESP32 con OLED, 3 botones y 3 LEDs.
 Incluye el diagrama de pines, tabla de conexiones y los cambios de programa necesarios.
 
@@ -60,10 +62,10 @@ Archivos a copiar al ESP32 con `ampy` (Adafruit MicroPython Tool), `mpremote` o 
 |---|---|
 | OLED 0.96" | Muestra nombres y puntajes de la sala (consulta al servidor) |
 | Botón momentáneo 1 | START / PAUSE (inicia o pausa la ronda) |
-| Botón momentáneo 2 | RESET (vuelve al estado de espera) |
-| Botón momentáneo 3 | MODE (reservado para uso futuro, sin función aún) |
+| Botón momentáneo 2 | REINICIAR (repite la ronda desde cero) |
+| Botón momentáneo 3 | INICIO (toque corto) / VISTAS (toque largo) |
 | LED verde | Se enciende al iniciar el juego (estado `jugando` o `cuenta`) |
-| LED amarillo | Se enciende al pausar el juego |
+| LED amarillo | Se enciende en espera o pausa |
 | LED rojo | Se enciende al resetear o ante un error de conexión |
 
 ---
@@ -157,7 +159,7 @@ El firmware del ESP32 está escrito en **MicroPython** y ya incluye toda la func
 - Consulta el endpoint `/oled/{codigo}` del servidor para mostrar nombres y puntajes en la OLED.
 - Lee 3 botones físicos (START/PAUSE, RESET, MODE) con debounce.
 - Controla 3 LEDs (verde, amarillo, rojo) según el estado del juego.
-- Envía comandos HTTP POST al servidor al presionar START/PAUSE y RESET.
+- Envía comandos HTTP POST al servidor para jugar, pausar, reiniciar o volver al inicio de la sala.
 
 ### Archivos del firmware ESP32
 
@@ -174,8 +176,8 @@ El servidor Python ya tiene los endpoints HTTP que el ESP32 necesita:
 | Endpoint | Función |
 |---|---|
 | `GET /oled/{codigo}` | Consulta estado y puntajes de la sala |
-| `POST /control/{codigo}/iniciar` | Inicia la ronda |
-| `POST /control/{codigo}/pausar` | Pausa o reanuda manualmente |
+| `POST /control/{codigo}/alternar` | Inicia, pausa o reanuda la ronda |
+| `POST /control/{codigo}/reiniciar` | Reinicia desde cero, con cuenta si todos están calibrados |
 | `POST /control/{codigo}/reset` | Vuelve a estado `espera` |
 
 ### Mapeo de estados a LEDs
@@ -183,8 +185,8 @@ El servidor Python ya tiene los endpoints HTTP que el ESP32 necesita:
 | Estado del juego | LED encendido |
 |---|---|
 | `jugando` o `cuenta` | Verde |
-| Pausa (manual o por pérdida de seguimiento) | Amarillo |
-| `espera`, `terminada` o error de conexión | Rojo |
+| Espera o pausa (manual o por pérdida de seguimiento) | Amarillo |
+| Ronda terminada o error de conexión | Rojo |
 
 ---
 
@@ -192,8 +194,7 @@ El servidor Python ya tiene los endpoints HTTP que el ESP32 necesita:
 
 - El ESP32 no analiza cámaras ni administra salas. Solo consulta el estado del juego
   y envía comandos de control.
-- El botón MODE no tiene función asignada aún. Se reserva el pin GPIO 18 para
-  implementarlo en el futuro sin recablear.
+- El pulsador de GPIO18 vuelve al inicio con un toque corto y cambia de página del OLED con una pulsación larga.
 - Confirmá el modelo de placa ESP32 y los GPIO libres antes de cablear.
 - Si usas un ESP32-CAM, los GPIO 21/22 pueden estar ocupados por la cámara;
   verifica el pinout exacto de tu placa.

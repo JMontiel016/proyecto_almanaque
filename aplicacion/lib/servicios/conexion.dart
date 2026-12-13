@@ -1,20 +1,31 @@
 // Conexión confirmada: salud, sala asignada y detector preparado antes de capturar.
+import 'dart:collection';
 import 'dart:async'; // Espera de inicialización con tiempo límite.
 import 'dart:convert'; // Mensajes JSON pequeños.
 import 'dart:io'; // WebSocket Android.
 import 'package:flutter/foundation.dart'; // Estado observable y Uint8List.
 import 'package:http/http.dart' as http; // Diagnóstico antes de abrir cámara.
 
+const esperaConexion = Duration(seconds: 8);
+
 class Conexion extends ChangeNotifier {
+  final silueta = ValueNotifier<Map<String, dynamic>>({});
+
+  void limpiarVision() {
+    vision.value = {};
+    silueta.value = {};
+  }
+
   WebSocket? canal; // Transporte activo.
   StreamSubscription<dynamic>? suscripcion; // Escucha única.
   Map<String, dynamic> estado = {}; // Juego autoritativo.
   final vision = ValueNotifier<Map<String, dynamic>>({}); // Pose: no reconstruye toda la pantalla.
   String identificador = '', sala = '', administrador = ''; // Identidad de sala.
   String mensaje = 'Comprobando servidor Python…', error = ''; // Estado visible.
-  bool cuerpoListo = false, ocupado = false, conectado = false, detectorListo = false; // Fases separadas.
-  DateTime envio = DateTime.now(); // Último cuadro enviado.
-  int demora = 0, calibracion = 0; // Diagnóstico visual.
+  bool conectado = false, detectorListo = false;
+  final _cuadros = Queue<DateTime>();
+  double _latencia = 0;
+  bool get ocupado => _cuadros.length >= (_latencia >= 85 ? 2 : 1);
   Timer? vigilancia; // Tiempo máximo de una imagen pendiente.
   bool cerrado = false; // Bloquea eventos tras cerrar.
   Completer<void>? preparacion; // Espera explícita a detector_listo.
@@ -25,7 +36,7 @@ class Conexion extends ChangeNotifier {
   void fallar(String detalle) {
     error = detalle; // Conserva error completo, no solo dos líneas.
     mensaje = detalle; // Estado principal también explica fallo.
-    ocupado = false; // No deja cámara esperando para siempre.
+    if (!conectado) _cuadros.clear();
     if (preparacion != null && !preparacion!.isCompleted) preparacion!.completeError(StateError(detalle)); // Desbloquea apertura.
     avisar();
   }
@@ -35,7 +46,7 @@ class Conexion extends ChangeNotifier {
     final confirmado = preparacion!.future; // Instala espera antes de cualquier callback.
     unawaited(confirmado.catchError((Object _) {})); // Consume errores aun si la pantalla cierra durante preparación.
     try {
-      final salud = await http.get(Uri.parse('$servidor/salud')).timeout(const Duration(seconds: 2)); // Confirma API correcta.
+      final salud = await http.get(Uri.parse('$servidor/salud')).timeout(esperaConexion); // Confirma API correcta.
       if (salud.statusCode != 200) throw StateError('Ese puerto no es el servidor Zunpi (/salud: HTTP ${salud.statusCode}).');
       final datos = jsonDecode(salud.body) as Map<String,dynamic>; // Datos de versión/modelo.
       if (datos['juego'] != 'Zunpi') throw StateError('La dirección pertenece a otro servicio.');
@@ -46,10 +57,10 @@ class Conexion extends ChangeNotifier {
       avisar();
       final direccion = Uri.parse(servidor); // Base validada.
       final destino = direccion.replace(scheme: direccion.scheme == 'https' ? 'wss' : 'ws', path: '/conexion', query: null); // Canal correcto.
-      canal = await WebSocket.connect(destino.toString()).timeout(const Duration(seconds: 2)); // Handshake con límite.
+      canal = await WebSocket.connect(destino.toString()).timeout(esperaConexion); // Handshake con límite.
       if (cerrado) { await canal?.close(); return; }
       vigilancia = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (!cerrado && ocupado && DateTime.now().difference(envio).inSeconds >= 8) {
+        if (!cerrado && _cuadros.isNotEmpty && DateTime.now().difference(_cuadros.first).inSeconds >= 8) {
           conectado = detectorListo = false;
           fallar('Python no respondió a la cámara en 8 s. Volvé al inicio y comprobá el servidor.');
           vigilancia?.cancel(); canal?.close(); // No libera el bloqueo para enviar imágenes duplicadas.
@@ -81,12 +92,22 @@ class Conexion extends ChangeNotifier {
               administrador = respuesta['administrador'] as String; // Transferencia de rol.
               break;
             case 'vision':
-              ocupado = false; // Siguiente cuadro.
-              demora = DateTime.now().difference(envio).inMilliseconds;
-              cuerpoListo = respuesta['listo'] == true;
+              if (_cuadros.isNotEmpty) {
+                final demora = DateTime.now().difference(_cuadros.removeFirst()).inMilliseconds;
+                _latencia = _latencia == 0 ? demora.toDouble() : _latencia * .75 + demora * .25;
+              }
+              final listo = respuesta['listo'] == true;
+              final estadoCorporal = respuesta['estado_corporal'];
+              final regiones = respuesta['silueta'];
+              silueta.value = regiones is Map<String, dynamic> ? regiones : {};
               mensaje = respuesta['mensaje'] as String? ?? 'Esperando cuerpo';
-              calibracion = (respuesta['calibracion'] as num?)?.toInt() ?? 0;
-              vision.value = {...respuesta, 'demora': demora}; // Solo panel de cámara y texto.
+              final direccion = (respuesta['direccion'] as num?) ?? 0;
+              final lado = direccion.abs() < .14 ? 0 : direccion.sign.toInt();
+              final anterior = vision.value;
+              if (anterior['estado_corporal'] != estadoCorporal ||
+                  anterior['listo'] != listo || anterior['mensaje'] != mensaje || anterior['lado'] != lado) {
+                vision.value = {'estado_corporal': estadoCorporal, 'listo': listo, 'mensaje': mensaje, 'lado': lado};
+              }
               return;
             case 'error':
               fallar(respuesta['mensaje'] as String? ?? 'Falló el detector Python.');
@@ -121,8 +142,7 @@ class Conexion extends ChangeNotifier {
 
   void enviarImagen(Uint8List bytes) {
     if (!conectado || !detectorListo || ocupado || identificador.isEmpty) return;
-    ocupado = true; // Una sola inferencia pendiente.
-    envio = DateTime.now();
+    _cuadros.addLast(DateTime.now());
     canal?.add(bytes); // Python recibe JPEG, no puntos ni saltos falsificados.
   }
   void accion(String nombre) {
@@ -135,6 +155,7 @@ class Conexion extends ChangeNotifier {
     suscripcion?.cancel();
     canal?.close();
     vision.dispose();
+    silueta.dispose();
     super.dispose();
   }
 }

@@ -15,15 +15,15 @@ Un proceso/worker Python conserva salas en memoria. Flutter v0.4 requiere salud 
 1. Flutter envía JSON `nombre`, identidad privada persistida y `sala`. Una sala vacía crea; un valor obtenido por QR/reserva se une. No existe campo manual en la app.
 2. Python envía `bienvenida`: identificador público, sala y administrador. Entrega esos datos antes de cargar el modelo para habilitar invitaciones.
 3. `preparando` informa carga. `detector_listo` habilita cámara. Fallos iniciales envían `error` y cierran.
-4. Flutter muestra preview nativo y convierte cuadros seleccionados fuera del hilo UI. Envía JPEG binario, sin cabecera propia, hasta480px en el lado mayor/calidad70. Respeta stride de planos Android y convierte sensor a vertical; frontal reflejada, trasera sin espejo. Python no aplica otro espejo.
-5. Python devuelve `vision`: `puntos` es una lista de33 triples `[x,y,visibilidad]` normalizados; `cuerpo`, `listo`, `salto`, `mensaje`, `calibracion`, `ancho`, `alto`. Sin JPEG/base64 de retorno. `puntos=[]` limpia el esqueleto cuando no hay persona. Los saltos se aplican en Python, no se aceptan eventos falsificados desde Dart.
-6. Flutter admite una conversión y una imagen pendiente como máximo. Mínimo110ms entre cuadros; intervalo adaptativo según latencia hasta400ms. Python limita a10 inferencias/s por cámara. Una imagen sin respuesta durante8s cierra con diagnóstico.
-7. Comandos JSON `accion`: `listo`, `iniciar`, `calibrar`. Servidor valida administrador, jugadores confirmados y seguimiento. Al cambiar cámara se recalibra.
-8. Python publica `estado` a10Hz, física30Hz. Flutter interpola hasta120ms y anima solo el lienzo durante juego activo. El renderer no calcula colisiones ni puntos.
+4. Flutter muestra preview nativo y convierte cuadros seleccionados fuera del hilo UI. Envía JPEG binario, sin cabecera propia, hasta 416 px en el lado mayor, calidad 64. Respeta stride de planos Android y convierte sensor a vertical; frontal reflejada, trasera sin espejo. Python no aplica otro espejo.
+5. Python devuelve `vision` con `cuerpo`, `listo`, `salto`, `mensaje` y `estado_corporal` (`fuera`, `calibrando`, `piso`, `agachado` o `aire`). `silueta` contiene únicamente los extremos visibles de hombros, codos, caderas, rodillas y tobillos para dibujar líneas. El servidor aplica el salto y calcula el desplazamiento horizontal desde la posición del torso al calibrar.
+6. Flutter procesa el cuadro más reciente a partir de 33 ms, permite dos imágenes pendientes si la latencia sube y corta si el acuse más antiguo supera 8 s. Python deja al menos 30 ms entre inferencias por cámara.
+7. Comandos JSON `accion`: `listo`, `iniciar`, `reintentar`, `calibrar`. Servidor valida administrador, jugadores confirmados y seguimiento. Al cambiar cámara se recalibra.
+8. Python publica `estado` a 10 Hz y simula la física a 30 Hz. Cada jugador tiene `distancia`, `velocidad_x`, `hacia_derecha` y `en_pausa`. Los obstáculos comparten una coordenada `mundo`. Flutter mueve la vista alrededor de su jugador e interpola hasta 120 ms. Las colisiones y los puntos se calculan en Python.
 
 ## Cola y aislamiento
 
-`Buzon` guarda un último estado reemplazable y hasta16 mensajes de control/visión en orden. Reemplazar estado nunca pierde un acuse de cámara. El escritor prioriza controles. Cada cámara espera el acuse antes de enviar otra imagen, por lo que en uso normal no acumula respuestas.
+`Buzon` guarda un último estado reemplazable y hasta16 mensajes de control/visión en orden. Reemplazar estado nunca pierde un acuse de cámara. El escritor prioriza controles. Cada cámara mantiene hasta dos imágenes pendientes para limitar los retrasos.
 
 La inferencia usa un modelo compartido y cerrojo; cada jugador conserva calibración independiente. Inferencias se serializan y pueden reducir frecuencia con varios jugadores. Lecturas/escrituras SQLite se llevan a hilos; las escrituras terminan al apagar normalmente.
 
@@ -35,4 +35,4 @@ JSON `juego:Zunpi`, `version:1`, `servidor` y sala interna. CorrecciónH y logo 
 
 ## Ajustes
 
-Resolución preview: `ResolutionPreset.high`; su resolución efectiva depende del sensor. Tamaño JPEG480/calidad70: `conversor_camara.dart`. Intervalo/latencia: `partida.dart`. Detector, umbrales y calibración: Python. Si aumentás resolución o frecuencia, medí CPU, red y FPS antes de adoptarlo. Preview y pose no tienen la misma frecuencia; el esqueleto puede verse demorado.
+Resolución preview: `ResolutionPreset.medium`; su resolución efectiva depende del sensor. Tamaño JPEG de 416 px y calidad 64: `conversor_camara.dart`. Intervalo/latencia: `partida.dart`. Detector, umbrales y calibración: Python. Si aumentás resolución o frecuencia, medí CPU, red y FPS antes de adoptarlo. La vista nativa de la cámara y la pista se actualizan de forma independiente del estado corporal.

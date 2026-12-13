@@ -16,3 +16,6 @@ local.properties
 respaldos/
 *.zip
 servidor/datos/
+esp32/config.py
+esp32/*.bak-*
+esp32/ap_config.py

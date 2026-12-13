@@ -17,10 +17,13 @@ class Zunpi extends StatelessWidget {
     debugShowCheckedModeBanner: false, // Interfaz limpia.
     theme: ThemeData(
       brightness: Brightness.dark, // Fondo oscuro con contraste.
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFA7EF5B), brightness: Brightness.dark), // Acento verde.
-      scaffoldBackgroundColor: const Color(0xFF10171E), // Fondo principal.
-      useMaterial3: true, // Controles modernos.
-      inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF17222C),
+      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFCEF083), brightness: Brightness.dark), // Acento verde.
+      scaffoldBackgroundColor: const Color(0xFF111B15), // Fondo principal.
+      useMaterial3: true,
+      appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF111B15),
+        foregroundColor: Color(0xFFF4EAC7), centerTitle: false),
+      dividerColor: const Color(0xFF304637), // Controles modernos.
+      inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF1C2B20),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
       filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(0, 50),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)))),

@@ -63,24 +63,55 @@ class PruebasPose(unittest.TestCase):
         for i in [23,24]: puntos[i].y=.5
         for i in [27,28,31,32]: puntos[i].y=.9
         return puntos
-    def test_retorna_pose_sin_jpeg_ni_espejo_adicional(self):
-        detector = self.cargar(); puntos = self.puntos(); puntos[0].x=.2
+    def test_solo_estado_corporal_sin_dedos_cara_ni_coordenadas(self):
+        detector = self.cargar(); puntos = self.puntos()
+        for i in [*range(11), *range(15, 23), *range(29, 33)]:
+            puntos[i].visibility = 0
         detector.modelo = ModeloSimulado([puntos])
         with patch('time.monotonic', side_effect=[1+i*.13 for i in range(12)]):
             for _ in range(12): salida = detector.procesar(b'jpeg_simulado')
         self.assertTrue(salida['listo'])
-        self.assertEqual(salida['puntos'][0][0], .2)
-        self.assertEqual(len(salida['puntos']),33)
+        self.assertEqual(salida['estado_corporal'], 'piso')
+        self.assertNotIn('puntos', salida)
         self.assertNotIn('imagen', salida)
+        self.assertEqual(set(salida['silueta']), {'hombros', 'codos', 'caderas', 'rodillas', 'tobillos'})
+        with patch('time.monotonic', side_effect=[2.6, 2.8, 3.1]):
+            for i in (23, 24, 27, 28): puntos[i].y -= .08
+            vuelo = detector.procesar(b'jpeg_simulado')
+            self.assertTrue(vuelo['salto'])
+            self.assertEqual(vuelo['estado_corporal'], 'aire')
+            self.assertFalse(detector.procesar(b'jpeg_simulado')['salto'])
+            for i in (23, 24, 27, 28): puntos[i].y += .08
+            self.assertEqual(detector.procesar(b'jpeg_simulado')['estado_corporal'], 'piso')
+    def test_ocultar_tobillo_un_instante_conserva_salto_y_direccion(self):
+        detector = self.cargar()
+        puntos = self.puntos()
+        detector.modelo = ModeloSimulado([puntos])
+        with patch('time.monotonic', side_effect=[1, 1.055, 1.11, 1.22, 1.30, 1.51]):
+            for _ in range(3):
+                detector.procesar(b'jpeg_simulado')
+            for i in (23, 24, 27, 28):
+                puntos[i].y -= .06
+            for i in (23, 24):
+                puntos[i].x += .09
+            self.assertTrue(detector.procesar(b'jpeg_simulado')['salto'])
+            puntos[28].visibility = 0
+            retenido = detector.procesar(b'jpeg_simulado')
+            self.assertEqual(retenido['estado_corporal'], 'aire')
+            self.assertTrue(retenido['listo'])
+            self.assertFalse(retenido['salto'])
+            self.assertGreater(retenido['direccion'], .5)
+            self.assertEqual(detector.procesar(b'jpeg_simulado')['estado_corporal'], 'fuera')
+
     def test_falta_pie_no_habilita_juego(self):
-        detector = self.cargar(); puntos = self.puntos(); puntos[32].visibility=.1
+        detector = self.cargar(); puntos = self.puntos(); puntos[28].visibility=.1
         detector.modelo = ModeloSimulado([puntos])
         salida = detector.procesar(b'jpeg_simulado')
-        self.assertFalse(salida['listo']); self.assertIn('pies',salida['mensaje'])
-    def test_persona_ausente_borra_esqueleto(self):
+        self.assertFalse(salida['listo']); self.assertEqual(salida['estado_corporal'], 'fuera')
+    def test_persona_ausente_informa_fuera(self):
         detector = self.cargar(); detector.modelo=ModeloSimulado([])
         salida=detector.procesar(b'jpeg_simulado')
-        self.assertEqual(salida['puntos'],[]); self.assertFalse(salida['cuerpo'])
+        self.assertEqual(salida['estado_corporal'], 'fuera'); self.assertFalse(salida['cuerpo'])
     def test_jpeg_invalido_informa_error(self):
         detector = self.cargar()
         with self.assertRaises(ValueError): detector.procesar(b'')

@@ -22,3 +22,17 @@ subprojects {
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
+
+// INICIO CORRECCION ZUNPI - CAMERA X
+// Resuelve CallbackToFutureAdapter no encontrado en Gradle 9.
+subprojects {
+    if (name == "camera_android_camerax") {
+        pluginManager.withPlugin("com.android.library") {
+            dependencies.add(
+                "implementation",
+                "androidx.concurrent:concurrent-futures:1.2.0"
+            )
+        }
+    }
+}
+// FIN CORRECCION ZUNPI - CAMERA X

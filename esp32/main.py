@@ -1,270 +1,376 @@
-# main.py - Control del juego Zunpi desde ESP32 con MicroPython
-# Pantalla OLED SSD1306 128x64 por I2C (SDA=21, SCL=22)
-# Botones: START/PAUSE (GPIO4), RESET (GPIO5), MODE (GPIO18)
-# LEDs: verde (GPIO19), amarillo (GPIO23), rojo (GPIO25)
-# Consulta el estado del servidor y muestra puntajes en la OLED.
-#
-# Se ejecuta automaticamente al encender el ESP32 (despues de boot.py).
-
-import machine
-import network
-import json
+# Zunpi ESP32 / MicroPython - red autonoma y diagnosticos en OLED.
+# OLED SSD1306 SDA=21 SCL=22; botones 4,5,18; LEDs verde 19, amarillo 23, rojo 25.
+# Las claves Wi-Fi NO se guardan en este archivo. Requiere config.py local.
 import time
-
-# Importar urequests: intentar modulo del firmware, luego archivo local
+import network
+import socket
+from machine import Pin, I2C
+from ssd1306 import SSD1306_I2C
 try:
     import urequests
 except ImportError:
     import requests as urequests
 
-from ssd1306 import SSD1306_I2C
+OLED = SSD1306_I2C(128, 64, I2C(0, scl=Pin(22), sda=Pin(21), freq=100000), addr=0x3C)
+BTNS = (Pin(4, Pin.IN, Pin.PULL_UP), Pin(5, Pin.IN, Pin.PULL_UP), Pin(18, Pin.IN, Pin.PULL_UP))
+LED_VERDE, LED_AMARILLO, LED_ROJO = Pin(19, Pin.OUT), Pin(23, Pin.OUT), Pin(25, Pin.OUT)
+for led in (LED_VERDE, LED_AMARILLO, LED_ROJO):
+    led.off()
 
-# --- Configuracion de red y sala ---
-# RED = "null"  # Red Wi-Fi (anterior, 5 GHz - ESP32 no soporta 5 GHz)
-# CLAVE = "motomoto"  # Clave Wi-Fi anterior
-# SERVIDOR = "http://192.168.100.5:8001"  # IP del servidor Python anterior
-RED = "Brosco La Verdad"  # Red Wi-Fi actual (2.4 GHz)
-CLAVE = "Brosco2025"  # Clave Wi-Fi actual
-SERVIDOR = "http://192.168.166.190:8001"  # IP del servidor Python actual
-SALA = "ABC123"  # Codigo de la sala creado en la aplicacion
+ERROR_CONFIG = ""
+try:
+    from config import RED, CLAVE, SERVIDOR
+    RED = str(RED).strip()
+    CLAVE = str(CLAVE)
+    SERVIDOR = str(SERVIDOR).rstrip("/")
+    if not RED:
+        ERROR_CONFIG = "SSID sin configurar"
+except Exception as error:
+    RED, CLAVE, SERVIDOR = "", "", ""
+    ERROR_CONFIG = "Config invalida"
+    print("Zunpi: config.py faltante o incorrecto:", type(error).__name__)
 
-# --- Pines OLED I2C ---
-PIN_SDA = 21
-PIN_SCL = 22
-ALTO_OLED = 64  # Cambiar a 32 si tu OLED es 128x32
+try:
+    from ap_config import SSID_AP, CLAVE_AP
+except ImportError:
+    SSID_AP = CLAVE_AP = ""
 
-# --- Pines de botones (entrada con pull-up interna) ---
-PIN_BTN_START = 4  # Boton START/PAUSE
-PIN_BTN_RESET = 5  # Boton RESET
-PIN_BTN_MODE = 18  # Boton MODE (reservado, sin funcion aun)
+SERVIDOR_AP = "http://192.168.4.250:8001"
+WIFI_REINTENTO_MS = 12000
+BUSQUEDA_MS = 6000
+SALA_MS = 2000
+PUNTOS_MS = 1000
+PANTALLA_MS = 300
+ANTIRREBOTE_MS = 45
+PULSACION_LARGA_MS = 850
+FIRMA = b"ZUNPI_DISCOVER_V1"
+RESPUESTA = "ZUNPI_SERVER_V1|"
+PUERTO_DESCUBRIMIENTO = 8002
+wlan = network.WLAN(network.STA_IF)
+wlan.active(not SSID_AP)
+ap = None
+if SSID_AP:
+    ap = network.WLAN(network.AP_IF)
+    ap.active(True)
+    ap.ifconfig(("192.168.4.1", "255.255.255.0", "192.168.4.1", "192.168.4.1"))
+    ap.config(essid=SSID_AP, password=CLAVE_AP, authmode=network.AUTH_WPA2_PSK, channel=6)
+    print("Zunpi: punto de acceso activo:", SSID_AP, ap.ifconfig()[0])
+servidor = SERVIDOR_AP if ap else SERVIDOR
+servidor_ok = False
+sala = ""
+estados = "sin sala"
+pausada = False
+jugadores = []
+pagina = 0
+ultimo_nivel = [b.value() for b in BTNS]
+nivel_leido = ultimo_nivel[:]
+nivel_desde = [time.ticks_ms()] * 3
+inicio_b3 = None
+ultima_wifi = time.ticks_add(time.ticks_ms(), -WIFI_REINTENTO_MS)
+ultima_descubrimiento = time.ticks_add(time.ticks_ms(), -BUSQUEDA_MS)
+ultima_sala = time.ticks_add(time.ticks_ms(), -SALA_MS)
+ultima_puntos = time.ticks_add(time.ticks_ms(), -PUNTOS_MS)
+ultima_pantalla = time.ticks_add(time.ticks_ms(), -PANTALLA_MS)
+intento_wifi = False
+estado_wifi_texto = "Iniciando"
+situacion_sala = "sin_sala"
+ultimo_aviso = ""
+aviso_hasta = time.ticks_ms()
 
-# --- Pines de LEDs (salida digital) ---
-PIN_LED_VERDE = 19  # LED verde: juego activo
-PIN_LED_AMARILLO = 23  # LED amarillo: pausa
-PIN_LED_ROJO = 25  # LED rojo: espera/terminada/error
 
-# --- Debounce de botones ---
-DEBOUNCE_MS = 200  # Tiempo minimo entre pulsaciones (ms)
-
-# --- Estado global del juego ---
-estado_juego = "sin sala"  # espera, cuenta, jugando, terminada, sin sala
-pausada = False  # Pausa manual o automatica
-ultima_consulta = 0  # Timestamp de la ultima consulta al servidor
-ultimo_btn_start = 0  # Timestamp del ultimo boton START
-ultimo_btn_reset = 0  # Timestamp del ultimo boton RESET
-ultimo_btn_mode = 0  # Timestamp del ultimo boton MODE
-reconexion = 0  # Timestamp del ultimo intento de reconexion Wi-Fi
-
-# --- Objetos de hardware ---
-i2c = None
-oled = None
-btn_start = None
-btn_reset = None
-btn_mode = None
-led_verde = None
-led_amarillo = None
-led_rojo = None
-wlan = None
+def lapso(ahora, anterior, intervalo):
+    return time.ticks_diff(ahora, anterior) >= intervalo
 
 
-def init_hardware():
-    """Inicializa botones, LEDs y pantalla OLED."""
-    global i2c, oled, btn_start, btn_reset, btn_mode
-    global led_verde, led_amarillo, led_rojo
+def corto(valor, largo=16):
+    texto = str(valor)
+    reemplazos = {"á":"a", "é":"e", "í":"i", "ó":"o", "ú":"u", "ñ":"n", "Á":"A", "É":"E", "Í":"I", "Ó":"O", "Ú":"U", "Ñ":"N"}
+    return "".join(c for c in (reemplazos.get(c, c) for c in texto) if 32 <= ord(c) <= 126)[:largo]
 
-    # Botones con pull-up interna (LOW = presionado)
-    btn_start = machine.Pin(PIN_BTN_START, machine.Pin.IN, machine.Pin.PULL_UP)
-    btn_reset = machine.Pin(PIN_BTN_RESET, machine.Pin.IN, machine.Pin.PULL_UP)
-    btn_mode = machine.Pin(PIN_BTN_MODE, machine.Pin.IN, machine.Pin.PULL_UP)
 
-    # LEDs como salida digital
-    led_verde = machine.Pin(PIN_LED_VERDE, machine.Pin.OUT)
-    led_amarillo = machine.Pin(PIN_LED_AMARILLO, machine.Pin.OUT)
-    led_rojo = machine.Pin(PIN_LED_ROJO, machine.Pin.OUT)
-    led_verde.off()
-    led_amarillo.off()
-    led_rojo.off()
+def aviso(texto, segundos=2):
+    global ultimo_aviso, aviso_hasta
+    ultimo_aviso = corto(texto)
+    aviso_hasta = time.ticks_add(time.ticks_ms(), segundos * 1000)
+    print("Zunpi:", texto)
 
-    # OLED SSD1306 por I2C
-    i2c = machine.I2C(0, scl=machine.Pin(PIN_SCL), sda=machine.Pin(PIN_SDA), freq=100000)
+
+def wifi_estado():
     try:
-        oled = SSD1306_I2C(128, ALTO_OLED, i2c, addr=0x3C)
-    except Exception as e:
-        print("OLED no encontrada: verificar driver, pines y direccion")
-        print("Error: {}".format(e))
-        led_rojo.on()  # LED rojo indica error de hardware
-        while True:
-            time.sleep(1)  # Sin pantalla no continua
+        valor = wlan.status()
+    except Exception:
+        return "Estado desconocido"
+    # En ESP32 MicroPython: -3 clave incorrecta, -2 red no encontrada, -1 fallo.
+    if valor == getattr(network, "STAT_WRONG_PASSWORD", -3):
+        return "Clave incorrecta"
+    if valor == getattr(network, "STAT_NO_AP_FOUND", -2):
+        return "Red no hallada"
+    if valor == getattr(network, "STAT_CONNECT_FAIL", -1):
+        return "Fallo conexion"
+    return "Estado WiFi " + str(valor)
 
 
-def conectar_wifi():
-    """Activa el WLAN y conecta a la red configurada."""
-    global wlan
-    wlan = network.WLAN(network.STA_IF)
-    wlan.active(True)
-    if not wlan.isconnected():
-        wlan.connect(RED, CLAVE)
-        mostrar_mensaje("Conectando Wi-Fi")
+def mantener_wifi(ahora):
+    global ultima_wifi, intento_wifi, estado_wifi_texto, servidor, servidor_ok, sala, estados, jugadores
+    if ERROR_CONFIG:
+        estado_wifi_texto = ERROR_CONFIG
+        return False
+    if wlan.isconnected():
+        if estado_wifi_texto != "Conectado":
+            print("Zunpi: WiFi conectado, IP:", wlan.ifconfig()[0])
+            aviso("WiFi OK")
+            estado_wifi_texto = "Conectado"
+        intento_wifi = False
+        return True
+
+    # Se conserva la capacidad de usar MODE aunque no haya Wi-Fi.
+    servidor_ok = False
+    sala = ""
+    jugadores = []
+    estados = "sin sala"
+    estado_actual = wifi_estado()
+    if intento_wifi and estado_actual in ("Clave incorrecta", "Red no hallada", "Fallo conexion"):
+        estado_wifi_texto = estado_actual
+    elif intento_wifi:
+        estado_wifi_texto = "Conectando WiFi"
+
+    if lapso(ahora, ultima_wifi, WIFI_REINTENTO_MS):
+        ultima_wifi = ahora
+        intento_wifi = True
+        try:
+            wlan.disconnect()
+        except Exception:
+            pass
+        try:
+            wlan.connect(RED, CLAVE)
+            estado_wifi_texto = "Conectando WiFi"
+            print("Zunpi: conectando a red 2.4GHz, codigo:", wlan.status())
+        except Exception as error:
+            estado_wifi_texto = "Error de WiFi"
+            print("Zunpi: error Wi-Fi:", error)
+    return False
 
 
-def mostrar_mensaje(texto):
-    """Muestra un mensaje corto en la OLED."""
-    oled.fill(0)
-    oled.text("Zunpi", 0, 0)
-    oled.text(texto, 0, 8)
-    oled.show()
+def red_activa():
+    return ap.active() if ap else wlan.isconnected()
 
 
-def debounce_ok(ultimo):
-    """Retorna (True, ahora) si paso el tiempo minimo de debounce."""
-    ahora = time.ticks_ms()
-    if time.ticks_diff(ahora, ultimo) < DEBOUNCE_MS:
-        return False, ultimo
-    return True, ahora
-
-
-def manejar_botones():
-    """Lee los 3 botones fisicos y envia comandos HTTP si se presionan."""
-    global estado_juego, ultimo_btn_start, ultimo_btn_reset, ultimo_btn_mode
-
-    # Boton START/PAUSE: alterna entre iniciar y pausar segun el estado
-    if btn_start.value() == 0:
-        ok, nuevo = debounce_ok(ultimo_btn_start)
-        if ok:
-            ultimo_btn_start = nuevo
-            if estado_juego in ("espera", "terminada"):
-                enviar_comando("/control/{}/iniciar".format(SALA))
-            elif estado_juego in ("cuenta", "jugando"):
-                enviar_comando("/control/{}/pausar".format(SALA))
-
-    # Boton RESET: vuelve a estado de espera
-    if btn_reset.value() == 0:
-        ok, nuevo = debounce_ok(ultimo_btn_reset)
-        if ok:
-            ultimo_btn_reset = nuevo
-            enviar_comando("/control/{}/reset".format(SALA))
-
-    # Boton MODE: reservado para uso futuro, sin funcion asignada
-    if btn_mode.value() == 0:
-        ok, nuevo = debounce_ok(ultimo_btn_mode)
-        if ok:
-            ultimo_btn_mode = nuevo
-            print("Boton MODE presionado (sin funcion asignada)")
-
-
-def enviar_comando(ruta):
-    """Envia un comando HTTP POST al servidor."""
-    url = SERVIDOR + ruta
+def descubrir_servidor(ahora):
+    global ultima_descubrimiento, servidor, servidor_ok
+    if not lapso(ahora, ultima_descubrimiento, BUSQUEDA_MS):
+        return
+    ultima_descubrimiento = ahora
+    sock = None
     try:
-        resp = urequests.post(url, timeout=2)
-        print("Comando {} -> HTTP {}".format(ruta, resp.status_code))
-        resp.close()
-    except Exception as e:
-        print("Error al enviar comando {}: {}".format(ruta, e))
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(0.7)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        except Exception:
+            pass
+        sock.sendto(FIRMA, ("255.255.255.255", PUERTO_DESCUBRIMIENTO))
+        respuesta, origen = sock.recvfrom(128)
+        dato = respuesta.decode("utf-8").strip()
+        if dato.startswith(RESPUESTA):
+            destino = dato[len(RESPUESTA):].rstrip("/")
+            # Se acepta solo http local y el puerto del juego, no direcciones arbitrarias.
+            if destino == "http://{}:8001".format(origen[0]):
+                if servidor != destino:
+                    servidor = destino
+                    servidor_ok = False
+                    print("Zunpi: servidor descubierto:", servidor)
+                    aviso("Servidor hallado")
+    except (OSError, ValueError) as error:
+        # Si el router bloquea broadcast, se mantiene la direccion de respaldo.
+        if not servidor and SERVIDOR:
+            servidor = SERVIDOR
+        print("Zunpi: busqueda de servidor:", error)
+    finally:
+        if sock:
+            sock.close()
 
 
-def consultar_servidor():
-    """Consulta el estado y puntajes del servidor cada 1 segundo."""
-    global estado_juego, pausada, ultima_consulta
-
-    ahora = time.ticks_ms()
-    if time.ticks_diff(ahora, ultima_consulta) < 1000:
-        return  # Una consulta por segundo
-    ultima_consulta = ahora
-
-    url = "{}/oled/{}".format(SERVIDOR, SALA)
+def obtener(ruta):
+    respuesta = None
     try:
-        resp = urequests.get(url, timeout=1.5)
-        if resp.status_code != 200:
-            mostrar_mensaje("Servidor sin respuesta")
-            estado_juego = "sin sala"
-            resp.close()
+        respuesta = urequests.get(servidor + ruta, timeout=2)
+        if respuesta.status_code != 200:
+            raise OSError("HTTP " + str(respuesta.status_code))
+        return respuesta.json()
+    finally:
+        if respuesta is not None:
+            respuesta.close()
+
+
+def comando(ruta):
+    respuesta = None
+    try:
+        respuesta = urequests.post(servidor + ruta, timeout=2)
+        if respuesta.status_code != 200:
+            raise OSError("HTTP " + str(respuesta.status_code))
+        resultado = respuesta.json()
+        if resultado.get("error"):
+            aviso(corto(resultado["error"], 16), 3)
             return
-
-        datos = resp.json()
-        resp.close()
-
-        estado_juego = datos.get("estado", "sin sala")
-        pausada = datos.get("pausada", False)
-
-        # Dibujar puntajes en la OLED
-        oled.fill(0)
-        oled.text("Zunpi - puntos", 0, 0)
-
-        jugadores = datos.get("jugadores", [])
-        cantidad = len(jugadores)
-        por_pagina = 4 if ALTO_OLED >= 64 else 2
-        paginas = max(1, (cantidad + por_pagina - 1) // por_pagina)
-        pagina = (ahora // 4000) % paginas
-
-        y = 8
-        inicio = pagina * por_pagina
-        fin = min(cantidad, (pagina + 1) * por_pagina)
-        for i in range(inicio, fin):
-            nombre = jugadores[i].get("nombre", "Jugador")
-            # Truncar nombre a 10 caracteres ASCII (sin tildes)
-            corto = ""
-            for c in nombre:
-                if ord(c) < 128 and len(corto) < 10:
-                    corto += c
-            if not corto:
-                corto = "Jugador"
-            puntos = jugadores[i].get("puntos", 0)
-            linea = "{} {} {}".format(i + 1, corto, puntos)
-            oled.text(linea, 0, y)
-            y += 8
-
-        if cantidad == 0:
-            oled.text("Sin jugadores", 0, 8)
-
-        oled.show()
-
-    except Exception as e:
-        print("Error al consultar servidor: {}".format(e))
-        mostrar_mensaje("Servidor sin respuesta")
-        estado_juego = "sin sala"
+        aviso("Orden enviada", 1)
+    except Exception as error:
+        print("Zunpi: error de boton:", error)
+        aviso("Error de boton", 2)
+    finally:
+        if respuesta is not None:
+            respuesta.close()
 
 
-def actualizar_leds():
-    """Enciende el LED correspondiente segun el estado del juego."""
-    led_verde.off()
-    led_amarillo.off()
-    led_rojo.off()
+def buscar_sala(ahora):
+    global ultima_sala, sala, estados, pausada, jugadores, servidor_ok, situacion_sala
+    if not servidor or not lapso(ahora, ultima_sala, SALA_MS):
+        return
+    ultima_sala = ahora
+    try:
+        datos = obtener("/esp32/sala-automatica")
+        servidor_ok = True
+        situacion_sala = datos.get("estado", "sin_sala")
+        nueva = datos.get("sala") or ""
+        if nueva != sala:
+            sala = nueva
+            estados = "espera" if sala else "sin sala"
+            pausada = False
+            jugadores = []
+            aviso("Sala detectada" if sala else "Sin sala")
+    except Exception as error:
+        servidor_ok = False
+        print("Zunpi: servidor no responde:", error)
 
-    if estado_juego in ("sin sala", "espera", "terminada"):
-        led_rojo.on()  # Rojo: sin sala, espera o terminada
-    elif estado_juego == "pausada" or pausada:
-        led_amarillo.on()  # Amarillo: pausa (manual o automatica)
-    elif estado_juego in ("cuenta", "jugando"):
-        led_verde.on()  # Verde: juego activo
+
+def consultar_partida(ahora):
+    global ultima_puntos, estados, pausada, jugadores, servidor_ok
+    if not sala or not servidor or not lapso(ahora, ultima_puntos, PUNTOS_MS):
+        return
+    ultima_puntos = ahora
+    try:
+        info = obtener("/oled/" + sala)
+        estados = info.get("estado", "sin sala")
+        pausada = bool(info.get("pausada", False))
+        jugadores = info.get("jugadores") or []
+        servidor_ok = True
+    except Exception as error:
+        servidor_ok = False
+        print("Zunpi: error al consultar partida:", error)
+
+
+def orden_panel(accion):
+    if not red_activa() or not servidor_ok or not sala:
+        aviso("Sin sala/red")
+        return
+    comando("/control/{}/{}".format(sala, accion))
+
+
+def botones(ahora):
+    global pagina, inicio_b3
+    for i, boton in enumerate(BTNS):
+        nivel = boton.value()
+        if nivel != nivel_leido[i]:
+            nivel_leido[i] = nivel
+            nivel_desde[i] = ahora
+        if nivel == ultimo_nivel[i] or not lapso(ahora, nivel_desde[i], ANTIRREBOTE_MS):
+            continue
+        ultimo_nivel[i] = nivel
+        if i < 2 and nivel == 0:
+            orden_panel("alternar" if i == 0 else "reiniciar")
+        elif i == 2 and nivel == 0:
+            inicio_b3 = nivel_desde[i]
+        elif i == 2 and inicio_b3 is not None:
+            if lapso(nivel_desde[i], inicio_b3, PULSACION_LARGA_MS):
+                pagina = (pagina + 1) % 3
+            else:
+                orden_panel("reset")
+            inicio_b3 = None
+
+
+def leds(ahora):
+    conectado = red_activa() and servidor_ok and bool(sala)
+    activo = conectado and estados in ("cuenta", "jugando") and not pausada
+    esperando = conectado and (pausada or estados == "espera")
+    LED_VERDE.value(int(activo))
+    LED_AMARILLO.value(int(esperando))
+    LED_ROJO.value(int(not activo and not esperando))
+
+
+def mostrar(ahora):
+    global ultima_pantalla
+    if not lapso(ahora, ultima_pantalla, PANTALLA_MS):
+        return
+    ultima_pantalla = ahora
+    OLED.fill(0)
+    if pagina == 0:
+        OLED.text("ZUNPI - PUNTOS", 0, 0)
+        if ap and not servidor_ok:
+            OLED.text(corto(SSID_AP), 0, 15)
+            OLED.text("Esperando PC", 0, 27)
+        elif not ap and ERROR_CONFIG:
+            OLED.text("Falta config.py", 0, 15)
+        elif not red_activa():
+            OLED.text(corto(estado_wifi_texto), 0, 15)
+            OLED.text("B3 largo: red", 0, 27)
+        elif not servidor_ok:
+            OLED.text("WiFi conectado", 0, 15)
+            OLED.text("Buscando servidor", 0, 27)
+        elif not sala:
+            OLED.text("Varias salas" if situacion_sala == "varias_salas" else "Esperando sala", 0, 15)
+            OLED.text("Abrir app Zunpi", 0, 27)
+        else:
+            OLED.text("Sala: " + corto(sala, 10), 0, 10)
+            OLED.text("Estado: " + corto(estados, 9), 0, 20)
+            if not jugadores:
+                OLED.text("Sin jugadores", 0, 31)
+            else:
+                # Hasta tres jugadores visibles a la vez; alternar al haber cuatro.
+                inicio = (ahora // 5000) % 2 if len(jugadores) > 3 else 0
+                for i, jugador in enumerate(jugadores[inicio * 3:inicio * 3 + 3]):
+                    linea = "{} {} {}".format(inicio * 3 + i + 1, corto(jugador.get("nombre", "J"), 8), jugador.get("puntos", 0))
+                    OLED.text(corto(linea), 0, 31 + i * 9)
+    elif pagina == 1:
+        OLED.text("ZUNPI - RED", 0, 0)
+        OLED.text("WiFi:" + ("OK" if red_activa() else "NO"), 0, 11)
+        if red_activa():
+            ip = ap.ifconfig()[0] if ap else wlan.ifconfig()[0]
+            OLED.text(corto(ip), 0, 21)
+        else:
+            OLED.text(corto(estado_wifi_texto), 0, 21)
+        OLED.text("Servidor:" + ("OK" if servidor_ok else "NO"), 0, 32)
+        OLED.text("Sala:" + corto(sala or "ninguna", 10), 0, 43)
     else:
-        led_rojo.on()  # Rojo: estado desconocido o error
+        OLED.text("ZUNPI BOTONES", 0, 0)
+        OLED.text("B1 JUGAR/PAUSA", 0, 13)
+        OLED.text("B2 REINICIAR", 0, 25)
+        OLED.text("B3 INICIO", 0, 37)
+        OLED.text("B3 largo: vista", 0, 48)
+    if ultimo_aviso and time.ticks_diff(aviso_hasta, ahora) > 0:
+        OLED.fill_rect(0, 55, 128, 9, 0)
+        OLED.text(corto(ultimo_aviso), 0, 56)
+    OLED.show()
 
 
 def main():
-    """Bucle principal: Wi-Fi, botones, consulta servidor, LEDs."""
-    global reconexion
-
-    init_hardware()
-    conectar_wifi()
-
+    print("Zunpi ESP32, WiFi automatico y 3 botones")
+    if ERROR_CONFIG:
+        print("Zunpi:", ERROR_CONFIG, "- ejecutar configurador local")
     while True:
-        # Sin Wi-Fi no se puede consultar ni controlar el juego
-        if not wlan.isconnected():
-            ahora = time.ticks_ms()
-            if time.ticks_diff(ahora, reconexion) > 10000:
-                reconexion = ahora
-                wlan.connect(RED, CLAVE)
-                mostrar_mensaje("Sin Wi-Fi")
-            estado_juego = "sin sala"
-            actualizar_leds()
-            time.sleep_ms(50)
-            continue
-
-        manejar_botones()  # Lee botones y envia comandos HTTP
-        consultar_servidor()  # Consulta estado y puntajes
-        actualizar_leds()  # Enciende LED segun el estado
-        time.sleep_ms(50)
+        ahora = time.ticks_ms()
+        try:
+            if ap or mantener_wifi(ahora):
+                # Descubrimiento UDP si el servidor cambia de IP. Respaldo: SERVIDOR.
+                if not ap and not servidor_ok:
+                    descubrir_servidor(ahora)
+                buscar_sala(ahora)
+                consultar_partida(ahora)
+            botones(ahora)
+            leds(ahora)
+            mostrar(ahora)
+        except Exception as error:
+            print("Zunpi: error en bucle:", error)
+            aviso("Reintentando")
+        time.sleep_ms(25)
 
 
 if __name__ == "__main__":

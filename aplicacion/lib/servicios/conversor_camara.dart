@@ -78,7 +78,7 @@ Uint8List codificarCuadro(Map datos) {
   final ancho = datos['ancho'] as int, alto = datos['alto'] as int;
   final planos = (datos['planos'] as List).cast<Map>();
   final buffers = planos.map((p) => (p['datos'] as TransferableTypedData).materialize().asUint8List()).toList();
-  final escala = min(1.0, 480 / max(ancho, alto)); // HD queda en preview; Python recibe hasta 480 px.
+  final escala = min(1.0, 416 / max(ancho, alto)); // La vista nativa conserva su resolución.
   final w = max(1, (ancho * escala).round()), h = max(1, (alto * escala).round());
   var foto = imagen.Image(width: w, height: h); // Solo crea el tamaño de inferencia.
   final formato = datos['formato'] as String;
@@ -111,5 +111,5 @@ Uint8List codificarCuadro(Map datos) {
   final giro = datos['rotacion'] as int;
   if (giro != 0) foto = imagen.copyRotate(foto, angle: giro); // Sensor a vertical, sin EXIF ambiguo.
   if (datos['espejo'] == true) foto = imagen.flipHorizontal(foto); // Solo la frontal usa espejo.
-  return imagen.encodeJpg(foto, quality: 70);
+  return imagen.encodeJpg(foto, quality: 64);
 }

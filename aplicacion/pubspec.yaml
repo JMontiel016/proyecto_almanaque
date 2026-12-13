@@ -22,3 +22,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icono.png
+    - assets/selva_zunpi.webp

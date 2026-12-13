@@ -77,7 +77,7 @@ class _EstadoInvitacion extends State<Invitacion> {
       setState(() => aviso = 'Usá la IP de la PC, por ejemplo http://192.168.1.50:8001.');
       return;
     }
-    final base = uri.hasPort ? uri : uri.replace(port: 8001);
+    final base = texto.contains('://') || uri.hasPort ? uri : uri.replace(port: 8001);
     setState(() {
       destino = base.replace(path: '').toString();
       direccion.text = destino;
@@ -123,7 +123,8 @@ class _EstadoInvitacion extends State<Invitacion> {
             items: opciones.map((url) => DropdownMenuItem(
               value: url, child: Text(Uri.parse(url).host))).toList(),
             onChanged: (url) {
-              if (url != null) setState(() {
+              if (url == null) return;
+              setState(() {
                 destino = url; direccion.text = url; aviso = '';
               });
             },
@@ -134,7 +135,7 @@ class _EstadoInvitacion extends State<Invitacion> {
             keyboardType: TextInputType.url,
             autocorrect: false,
             decoration: const InputDecoration(
-              labelText: 'Dirección Wi-Fi de la PC',
+              labelText: 'Dirección del servidor',
               hintText: 'http://192.168.1.50:8001'),
             onSubmitted: (_) => aplicar(),
           ),
@@ -143,9 +144,7 @@ class _EstadoInvitacion extends State<Invitacion> {
           if (aviso.isNotEmpty) Text(aviso,
             style: const TextStyle(color: Colors.amber)),
           const SizedBox(height: 8),
-          const Text('PC y celulares en la misma Wi-Fi.\n'
-            'Tu amigo ingresa su nombre y toca “Escanear QR”.\n'
-            'Probá /salud en el navegador de ambos celulares.',
+          const Text('Tu amigo ingresa su nombre y toca “Escanear QR”.',
             textAlign: TextAlign.center),
           if (destino.isNotEmpty) Padding(
             padding: const EdgeInsets.only(top: 10),

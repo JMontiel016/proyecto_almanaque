@@ -1,5 +1,8 @@
 # Zunpi — Instrucciones de inicio
 
+[Manual actual de Zunpi 0.4.0 y QR de instalación](documentacion/Manual_Zunpi.pdf)
+
+
 Guía paso a paso para iniciar el sistema completo cada vez que quieras jugar.
 Adaptado para Windows.
 

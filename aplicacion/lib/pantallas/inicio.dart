@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart'; // Escáner de QR.
 import 'package:http/http.dart' as http; // Consulta ranking global del servidor.
 import 'invitacion.dart'; // Invitación desde inicio, antes de preparar cámara.
 import 'partida.dart'; // Pantalla de juego.
+import '../servicios/conexion.dart' show esperaConexion;
 
 class Inicio extends StatefulWidget {
   const Inicio({super.key}); // Pantalla inicial.
@@ -15,8 +16,12 @@ class Inicio extends StatefulWidget {
 }
 
 class _EstadoInicio extends State<Inicio> {
+  static const servidorPublico = String.fromEnvironment('ZUNPI_SERVIDOR_PUBLICO');
+  static const servidorLocal = 'http://192.168.4.250:8001';
+  static const servidorPredeterminado =
+      servidorPublico == '' ? servidorLocal : servidorPublico;
   final nombre = TextEditingController(); // Nombre editable.
-  final servidor = TextEditingController(text: ''); // Ejemplo, reemplazar por IP real.
+  final servidor = TextEditingController(text: servidorPredeterminado);
   String sala = ''; // Únicamente reserva propia o invitación QR, sin campo manual.
   bool usb = false, comprobando = false; // Modo de conexión y bloqueo del diagnóstico.
   String identidad = ''; // Identifica récord entre sesiones.
@@ -35,7 +40,10 @@ class _EstadoInicio extends State<Inicio> {
     await preferencias.setString('identidad', identidad); // Mantiene identidad del ranking.
     if (!mounted) return; // Evita usar pantalla cerrada.
     nombre.text = preferencias.getString('nombre') ?? ''; // Último nombre.
-    servidor.text = preferencias.getString('servidor') ?? servidor.text; // Último servidor.
+    if (servidorPublico.isEmpty) {
+      final guardado = preferencias.getString('servidor');
+      if (guardado != null && guardado.isNotEmpty) servidor.text = guardado;
+    }
     usb = Uri.tryParse(servidor.text)?.host == '127.0.0.1';
     setState(() => cargando = false); // Habilita ingreso.
   }
@@ -44,7 +52,7 @@ class _EstadoInicio extends State<Inicio> {
     if (cargando) return; // Una sola navegación a partida.
     final direccion = Uri.tryParse(servidor.text.trim()); // Valida antes de abrir cámara.
     if (nombre.text.trim().isEmpty || direccion == null || !['http', 'https'].contains(direccion.scheme) || direccion.host.isEmpty || direccion.path.replaceAll('/', '').isNotEmpty || direccion.hasQuery || direccion.hasFragment || direccion.userInfo.isNotEmpty) {
-      setState(() => aviso = 'Ingresá tu nombre y la dirección http://IP_DE_TU_PC:8001'); // Mensaje útil.
+      setState(() => aviso = 'Revisá tu nombre y la conexión.');
       return;
     }
     setState(() => cargando = true); // Bloquea otra entrada antes del primer await.
@@ -62,13 +70,13 @@ class _EstadoInicio extends State<Inicio> {
     final reloj = Stopwatch()..start(); // Mide respuesta real; no promete tiempos no medidos.
     try {
       final base = servidor.text.trim().replaceAll(RegExp(r'/$'), '');
-      final respuesta = await http.get(Uri.parse('$base/salud')).timeout(const Duration(seconds: 2));
+      final respuesta = await http.get(Uri.parse('$base/salud')).timeout(esperaConexion);
       final datos = jsonDecode(respuesta.body) as Map<String,dynamic>;
       if (respuesta.statusCode != 200 || datos['juego'] != 'Zunpi') throw StateError('Servidor incorrecto.');
       if (!mounted) return;
       setState(() => aviso = 'Servidor ${datos['version']}: ${reloj.elapsedMilliseconds} ms. Modelo: ${datos['modelo'] == true ? 'disponible' : 'falta descargar'}.');
     } catch (error) {
-      if (mounted) setState(() => aviso = 'No hay acceso al servidor. Para probar por USB ejecutá adb reverse tcp:8001 tcp:8001 y elegí Usar USB. Detalle: $error');
+      if (mounted) setState(() => aviso = 'No hay acceso al servidor. Revisá la dirección y la conexión.');
     }
   }
 
@@ -80,16 +88,16 @@ class _EstadoInicio extends State<Inicio> {
     setState(() => cargando = true); // Evita reservas duplicadas por varios toques.
     try {
       final base = servidor.text.trim().replaceAll(RegExp(r'/$'), '');
-      final respuesta = await http.post(Uri.parse('$base/salas'), headers: {'Content-Type':'application/json'}, body: jsonEncode({'nombre':nombre.text.trim()})).timeout(const Duration(seconds: 2));
+      final respuesta = await http.post(Uri.parse('$base/salas'), headers: {'Content-Type':'application/json'}, body: jsonEncode({'nombre':nombre.text.trim()})).timeout(esperaConexion);
       if (respuesta.statusCode != 200) throw StateError('Reiniciá servidor v0.4: HTTP ${respuesta.statusCode}.');
       final datos = jsonDecode(respuesta.body) as Map<String,dynamic>;
       if (datos['error'] != null) throw StateError(datos['error'] as String);
       if (datos['version'] != '0.4.0' || datos['sala'] is! String) throw StateError('Respuesta de sala inválida.');
       if (!mounted) return;
-      setState(() { sala = datos['sala'] as String; aviso = 'Sala lista. Invitá por QR y luego tocá Jugar.'; });
+      setState(() { sala = datos['sala'] as String; aviso = 'Sala creada.'; });
       await showDialog<void>(context: context, builder: (_) => Invitacion(servidor:base,sala:sala));
     } catch (error) {
-      if (mounted) setState(() => aviso = 'No se pudo crear sala: $error. Comprobá servidor o probá por USB.');
+      if (mounted) setState(() => aviso = 'No se pudo crear la sala. Revisá la conexión.');
     } finally {
       if (mounted) setState(() => cargando = false);
     }
@@ -107,7 +115,7 @@ class _EstadoInicio extends State<Inicio> {
         servidor.text = datos['servidor'] as String; // Dirección compartida.
         sala = datos['sala'] as String; // Sala obtenida exclusivamente del QR.
         usb = false;
-        aviso = 'Invitación cargada. Ingresá tu nombre y entrá.'; // No conecta sin confirmar.
+        aviso = 'Invitación lista.'; // No conecta sin confirmar.
       });
       if (nombre.text.trim().isNotEmpty) await entrar(); // Nombre ingresado: entra sin copiar códigos.
     } catch (_) {
@@ -117,7 +125,7 @@ class _EstadoInicio extends State<Inicio> {
 
   Future<void> verRanking() async {
     try {
-      final respuesta = await http.get(Uri.parse('${servidor.text.trim().replaceAll(RegExp(r'/$'), '')}/ranking')).timeout(const Duration(seconds: 2)); // Fuente compartida.
+      final respuesta = await http.get(Uri.parse('${servidor.text.trim().replaceAll(RegExp(r'/$'), '')}/ranking')).timeout(esperaConexion); // Fuente compartida.
       if (respuesta.statusCode != 200) throw Exception('HTTP ${respuesta.statusCode}'); // No confunde error con vacío.
       final filas = jsonDecode(respuesta.body) as List; // Ranking persistente.
       if (!mounted) return; // Contexto válido.
@@ -135,55 +143,117 @@ class _EstadoInicio extends State<Inicio> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(body: SafeArea(child: Center(child: ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: 520),
-    child: ListView(padding: const EdgeInsets.fromLTRB(22, 24, 22, 20), children: [
-      Row(children: [ClipRRect(borderRadius: BorderRadius.circular(20), child: Image.asset('assets/icono.png', width: 64, height: 64, cacheWidth: 128, cacheHeight: 128)),
-        const SizedBox(width: 16), const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Zunpi', style: TextStyle(fontSize: 36, fontWeight: FontWeight.w900)), Text('Tu cuerpo. Tu salto. Tu récord.', style: TextStyle(color: Colors.white60)),
-        ])]),
-      const SizedBox(height: 28),
-      const Text('Listo para saltar', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800)),
-      const SizedBox(height: 8),
-      const Text('Juego arriba, cámara abajo. Apoyá el celular y dejá visibles tu cabeza y ambos pies.', style: TextStyle(color: Colors.white70)),
-      const SizedBox(height: 20),
-      TextField(controller: nombre, maxLength: 18, textCapitalization: TextCapitalization.words,
-        decoration: const InputDecoration(labelText: 'Tu nombre en el ranking', prefixIcon: Icon(Icons.person_outline))),
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('1 · Conectate a la computadora', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-        const SizedBox(height: 12),
-        SegmentedButton<bool>(segments: const [ButtonSegment(value: false, label: Text('Wi-Fi'), icon: Icon(Icons.wifi)),
-          ButtonSegment(value: true, label: Text('USB'), icon: Icon(Icons.usb))], selected: {usb}, onSelectionChanged: (seleccion) => setState(() {
-            usb = seleccion.first; sala = '';
-            servidor.text = usb ? 'http://127.0.0.1:8001' : '';
-            aviso = '';
-          })),
-        const SizedBox(height: 12),
-        Text(usb ? 'Conectá el cable y ejecutá probar_android_usb.sh en la PC. Luego comprobá la conexión.'
-          : 'Conectá la PC y los celulares a la misma Wi-Fi. Usá la IPv4 que muestra hostname -I en la PC.', style: const TextStyle(color: Colors.white70)),
-        const SizedBox(height: 12),
-        TextField(controller: servidor, readOnly: usb, keyboardType: TextInputType.url,
-          onChanged: (_) => sala = '', decoration: const InputDecoration(labelText: 'Dirección de la computadora', hintText: 'http://IP_DE_LA_PC:8001')),
-        const SizedBox(height: 8),
-        TextButton.icon(onPressed: comprobando ? null : () async {
-          setState(() => comprobando = true); await comprobar(); if (mounted) setState(() => comprobando = false);
-        }, icon: const Icon(Icons.network_check), label: Text(comprobando ? 'Comprobando…' : 'Comprobar conexión')),
-      ]))),
-      if (aviso.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(aviso, style: const TextStyle(color: Colors.amber))),
-      const SizedBox(height: 16),
-      const Text('2 · Elegí cómo jugar', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 12),
-      FilledButton.icon(onPressed: cargando ? null : entrar, icon: const Icon(Icons.play_arrow_rounded),
-        label: Text(sala.isEmpty ? 'Jugar' : 'Entrar a la sala')),
-      const SizedBox(height: 8),
-      OutlinedButton.icon(onPressed: cargando ? null : crearSala, icon: const Icon(Icons.qr_code_2), label: const Text('Crear sala e invitar por QR')),
-      const SizedBox(height: 8),
-      OutlinedButton.icon(onPressed: cargando ? null : escanear, icon: const Icon(Icons.qr_code_scanner), label: const Text('Escanear QR de un amigo')),
-      if (sala.isNotEmpty) TextButton(onPressed: () => setState(() { sala = ''; aviso = ''; }), child: const Text('Salir de esta invitación')),
-      TextButton.icon(onPressed: cargando ? null : verRanking, icon: const Icon(Icons.leaderboard_outlined), label: const Text('Ranking por nombre')),
-      const Padding(padding: EdgeInsets.only(top: 10), child: Text('1 a 4 jugadores · Una vida · Cámara frontal o trasera', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.white54))),
-    ]),
-  ))));
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 540),
+          child: ListView(padding: const EdgeInsets.fromLTRB(18, 12, 18, 20), children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(28),
+              child: AspectRatio(
+                aspectRatio: 1.55,
+                child: Stack(fit: StackFit.expand, children: [
+                  Image.asset('assets/selva_zunpi.webp', fit: BoxFit.cover, excludeFromSemantics: true),
+                  const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+                    colors: [Color(0x950A1711), Color(0x000A1711)],
+                  ))),
+                  const Align(
+                    alignment: Alignment(-.84, .55),
+                    child: Text('ZUNPI', style: TextStyle(
+                      fontSize: 50, height: 1, letterSpacing: -2,
+                      fontWeight: FontWeight.w900, color: Color(0xFFF4EAC7),
+                    )),
+                  ),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 18),
+            TextField(
+              controller: nombre,
+              maxLength: 18,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Tu nombre', counterText: '', prefixIcon: Icon(Icons.person_outline),
+              ),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: cargando ? null : entrar,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: Text(sala.isEmpty ? 'Jugar' : 'Entrar a la sala'),
+            ),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: OutlinedButton.icon(
+                onPressed: cargando ? null : crearSala,
+                icon: const Icon(Icons.group_add_outlined, size: 18),
+                label: const Text('Crear sala'),
+              )),
+              const SizedBox(width: 8),
+              Expanded(child: OutlinedButton.icon(
+                onPressed: cargando ? null : escanear,
+                icon: const Icon(Icons.qr_code_scanner, size: 18),
+                label: const Text('Escanear QR'),
+              )),
+            ]),
+            if (sala.isNotEmpty) TextButton(
+              onPressed: () => setState(() { sala = ''; aviso = ''; }),
+              child: const Text('Salir de la invitación'),
+            ),
+            if (aviso.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(aviso, textAlign: TextAlign.center,
+                  style: const TextStyle(color: Color(0xFFFFCF83))),
+              ),
+            const SizedBox(height: 10),
+            TextButton.icon(onPressed: cargando ? null : verRanking,
+              icon: const Icon(Icons.emoji_events_outlined), label: const Text('Ranking')),
+            ExpansionTile(
+              leading: const Icon(Icons.settings_input_antenna),
+              title: const Text('Conexión'),
+              childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              children: [
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Red'), icon: Icon(Icons.wifi)),
+                    ButtonSegment(value: true, label: Text('USB'), icon: Icon(Icons.usb)),
+                  ],
+                  selected: {usb},
+                  onSelectionChanged: (seleccion) => setState(() {
+                    usb = seleccion.first;
+                    sala = '';
+                    servidor.text = usb ? 'http://127.0.0.1:8001' : servidorPredeterminado;
+                    aviso = '';
+                  }),
+                ),
+                const SizedBox(height: 10),
+                TextField(controller: servidor, readOnly: usb, keyboardType: TextInputType.url,
+                  onChanged: (_) { if (sala.isNotEmpty) setState(() => sala = ''); },
+                  decoration: const InputDecoration(labelText: 'Servidor')),
+                if (servidorPublico.isNotEmpty && !usb)
+                  TextButton(onPressed: () => setState(() {
+                    servidor.text = servidor.text == servidorLocal ? servidorPublico : servidorLocal;
+                    sala = '';
+                    aviso = '';
+                  }), child: Text(servidor.text == servidorLocal ? 'Usar Internet' : 'Usar Wi-Fi del ESP32')),
+                TextButton.icon(
+                  onPressed: comprobando ? null : () async {
+                    setState(() => comprobando = true);
+                    await comprobar();
+                    if (mounted) setState(() => comprobando = false);
+                  },
+                  icon: const Icon(Icons.network_check),
+                  label: Text(comprobando ? 'Comprobando…' : 'Comprobar conexión'),
+                ),
+              ],
+            ),
+          ]),
+        ),
+      ),
+    ),
+  );
 
   @override
   void dispose() {

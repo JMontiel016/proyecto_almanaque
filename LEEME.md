@@ -1,5 +1,7 @@
 # Zunpi 0.4
 
+[Manual técnico y de uso (PDF)](documentacion/Manual_Zunpi.pdf) · [Descargar APK para Android](https://github.com/JMontiel016/proyecto_almanaque/releases/download/zunpi-v0.4.0/Zunpi.apk)
+
 Dinosaurio Android controlado con saltos corporales. Juego arriba y cámara abajo. Flutter presenta el juego; Python detecta personas y saltos en una computadora. ESP32/OLED opcional muestra nombres y puntajes. Este paquete contiene código fuente, no un APK compilado.
 
 Si ya tenés Zunpi, seguí **ACTUALIZAR.md**: conserva tu entorno, modelo, Android generado y ranking.
@@ -35,9 +37,9 @@ Requiere Flutter/Dart >=3.6, Android SDK y Android API24 o superior. El script g
 
 ## Partida
 
-Ingresá tu nombre y tocá **Jugar**. La cámara nativa solicita HD; Python recibe JPEG pequeños orientados y devuelve articulaciones, no video. Mostrá cabeza y ambos pies, dejá espacio arriba para saltar y calibrá quieto hasta 12/12. Confirmá **Estoy listo**; el administrador toca **Jugar**.
+Ingresá tu nombre y tocá **Jugar**. Encuadrá el torso y los tobillos y quedate de pie hasta que aparezca **En el piso**. La cámara dibuja solo líneas del cuerpo y también muestra **En el aire** o **Agachado**.
 
-Una vida por ronda. Saltá para esquivar los cactus; agacharte o levantar un solo pie no cuenta. Una colisión termina tu intento. Al terminar todos, confirmen para otra ronda. Puntos: 25/s de tiempo activo; cada 500 multiplica velocidad ×1,5 hasta ×4. Perder seguimiento pausa la ronda común.
+Usá **Crear sala** y compartí el QR para que aparezcan los amigos en la misma pista. Cuando choques, tu dinosaurio queda quieto. Con **Reintentar** empezás desde cero y conservás tu mejor marca de la sala. Tus amigos siguen corriendo con sus puntos. En el centro avanzás, a la derecha acelerás y, al desplazarte suficientemente hacia la izquierda, retrocedés. La vista sigue tu posición y tus amigos pueden adelantarte o quedarse atrás.
 
 El botón de cámaras cambia frontal/trasera y recalibra. Cada persona usa la cámara de su propio celular. La escena interpola estados de Python; el servidor decide colisiones y puntos.
 
@@ -95,6 +97,30 @@ flutter build apk --release
 ```
 
 La configuración de firma y publicación en Google Play requiere trabajo aparte. Guía física: `documentacion/VERIFICACION.md`. Contrato de mensajes: `documentacion/PROTOCOLO.md`.
+
+## Juego por Internet desde esta PC
+
+Con ngrok configurado en la PC, ejecutá `bash servidor/iniciar_publico.sh`.
+La PC tiene que permanecer encendida y conectada a Internet. El túnel HTTPS
+permite las rutas de jugadores y deja las del OLED y sus botones en la red local.
+El servidor recibe cuadros JPEG de cada celular para detectar los saltos.
+
+Para incluir la dirección pública en un APK, compilá desde `aplicacion` con
+`flutter build apk --dart-define=ZUNPI_SERVIDOR_PUBLICO=https://TU-DOMINIO`.
+Los jugadores pueden usar la dirección incorporada y compartir una sala por QR.
+
+## Wi-Fi del ESP32
+
+Con `esp32/ap_config.py` presente, el programa crea su propio Wi-Fi al encender.
+El archivo contiene `SSID_AP` y `CLAVE_AP` (WPA2, de 8 a 63 caracteres).
+Para cargar el programa, ejecutá `bash subir_esp32.sh "$PWD" /dev/ttyUSB0`.
+
+Conectá la PC a ese Wi-Fi con IPv4 manual `192.168.4.250/24` y ejecutá
+`bash servidor/iniciar.sh` si el servidor todavía no está corriendo. Dejá
+vacía la puerta de enlace de esa conexión. En los celulares, elegí ese Wi-Fi
+y en la app usá `http://192.168.4.250:8001`. Para ofrecer también el acceso
+por Internet, la PC necesita otra interfaz, por ejemplo Ethernet o un
+segundo adaptador Wi-Fi, que conserve la conexión a Internet.
 
 ## ESP32/OLED opcional
 

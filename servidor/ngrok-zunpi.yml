@@ -1,0 +1,9 @@
+on_http_request:
+  - name: Permitir juego y descarga de Zunpi
+    expressions:
+      - "!((req.method == 'GET' && req.url.path in ['/salud', '/ranking', '/conexion', '/descargar', '/zunpi.apk']) || (req.method == 'POST' && req.url.path == '/salas'))"
+    actions:
+      - type: custom-response
+        config:
+          status_code: 404
+          content: "Ruta no disponible"
