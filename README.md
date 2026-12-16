@@ -35,7 +35,7 @@ Configuración probada con ESP32 y MicroPython 1.24.1, OLED SSD1306 I²C 128 × 
 | OLED | SDA 21, SCL 22 | 3,3 V y GND, bus a 100 kHz |
 | Botón 1 | 4 a GND | Encender o apagar la OLED |
 | Botón 2 | 5 a GND | Mostrar el siguiente QR |
-| Botón 3 | 18 a GND | Reiniciar la placa, el Wi-Fi y la sala. Corta partidas activas |
+| Botón 3 | 18 a GND | Abrir directamente el QR APK sin cortar las partidas |
 | LED verde, amarillo, rojo | 19, 23, 25 | Listo, inicio, error. Usar una resistencia en serie por LED |
 
 Con GitHub CLI, Python 3.11 o posterior y acceso al puerto serie, ejecutá desde una terminal Bash.

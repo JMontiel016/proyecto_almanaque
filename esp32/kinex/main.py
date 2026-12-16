@@ -11,7 +11,7 @@ from codigos import QR
 
 encender = Pin(4, Pin.IN, Pin.PULL_UP)
 cambio = Pin(5, Pin.IN, Pin.PULL_UP)
-reinicio = Pin(18, Pin.IN, Pin.PULL_UP)
+descarga = Pin(18, Pin.IN, Pin.PULL_UP)
 verde = Pin(19, Pin.OUT, value=0)
 amarillo = Pin(23, Pin.OUT, value=1)
 rojo = Pin(25, Pin.OUT, value=0)
@@ -239,21 +239,38 @@ class Panel:
         self.indice = 0
 
     def pulsacion(self, numero):
-        if numero == 3:
-            # El arranque automático recupera tanto el punto de acceso como HTTP.
-            reset()
-            return
+        global oled
         if numero == 1:
             self.visible = not self.visible
         else:
-            self.indice = (self.indice+1)%3
+            # El tercero abre APK sin reiniciar el Wi-Fi ni perder la sala.
+            self.indice = 1 if numero == 3 else (self.indice + 1) % 3
             self.visible = True
+        print('Boton', numero, 'OLED', self.visible, 'QR', self.indice)
         if self.visible:
+            # Reinicializar al despertar recupera una OLED que perdió alimentación.
+            if numero == 1:
+                oled = None
+            pantalla(self.indice)
             if oled is not None:
                 oled.poweron()
-            pantalla(self.indice)
         elif oled is not None:
             oled.poweroff()
+
+async def recuperar_oled(panel):
+    # Reintentar sin bloquear HTTP cuando se vuelve a conectar la pantalla.
+    global oled
+    while True:
+        await asyncio.sleep(2)
+        if panel.visible:
+            try:
+                if oled is None:
+                    pantalla(panel.indice)
+                else:
+                    oled.poweron()
+            except OSError:
+                oled = None
+                rojo.on()
 
 async def vigilar(pin, numero, panel):
     # Entradas con resistencia interna. Se dispara una vez por pulsación estable.
@@ -282,7 +299,8 @@ async def main():
         if viejo in os.listdir() and nuevo not in os.listdir():
             os.rename(viejo,nuevo)
     panel=Panel()
-    for n,pin in enumerate((encender,cambio,reinicio)):
+    asyncio.create_task(recuperar_oled(panel))
+    for n,pin in enumerate((encender,cambio,descarga)):
         asyncio.create_task(vigilar(pin,n+1,panel))
     # Wi-Fi independiente de la OLED, incluso si falla el bus I2C.
     conectar_oled()
