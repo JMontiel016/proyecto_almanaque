@@ -8,7 +8,7 @@ Arcade local de **Jaime Montiel e Isaias Miranda**. El ESP32 crea la red, sirve 
 
 1. Alimentá la placa por USB. Esperá la luz verde. El Wi-Fi arranca con la pantalla apagada.
 2. Pulsá el botón 1 y escaneá **WI-FI** o elegí **Kinex32** en Ajustes con clave `jugar321`. Aceptá seguir conectado aunque el teléfono avise que falta internet.
-3. Con el botón 2 pasá a **APK** para Android o **iOS** para jugar en Safari. También podés escribir [http://192.168.4.1/](http://192.168.4.1/) en el navegador de un equipo conectado.
+3. Usá el botón 2 para alternar entre **WI-FI** e **iOS** para Safari. El botón 3 muestra **APK** para Android. También podés escribir [http://192.168.4.1/](http://192.168.4.1/) en el navegador de un equipo conectado.
 4. Escribí un alias de hasta 16 caracteres, elegí el juego y tocá **Jugar**. En la app permití la cámara. Si perdés el Wi-Fi, volvé a la red de la placa para continuar.
 
 | Juego | Android con cámara | Navegador | Puntos |
@@ -33,8 +33,8 @@ Configuración probada con ESP32 y MicroPython 1.24.1, OLED SSD1306 I²C 128 × 
 | Componente | GPIO | Función |
 |---|---|---|
 | OLED | SDA 21, SCL 22 | 3,3 V y GND, bus a 100 kHz |
-| Botón 1 | 4 a GND | Encender o apagar la OLED |
-| Botón 2 | 5 a GND | Mostrar el siguiente QR |
+| Botón 1 | 4 a GND | Encender la OLED en Wi-Fi o apagarla |
+| Botón 2 | 5 a GND | Alternar entre Wi-Fi y Jugar iOS |
 | Botón 3 | 18 a GND | Abrir directamente el QR APK sin cortar las partidas |
 | LED verde, amarillo, rojo | 19, 23, 25 | Listo, inicio, error. Usar una resistencia en serie por LED |
 

@@ -242,9 +242,13 @@ class Panel:
         global oled
         if numero == 1:
             self.visible = not self.visible
+            self.indice = 0
         else:
-            # El tercero abre APK sin reiniciar el Wi-Fi ni perder la sala.
-            self.indice = 1 if numero == 3 else (self.indice + 1) % 3
+            # APK es exclusivo del tercero. Desde APK, el segundo vuelve a Wi-Fi.
+            if numero == 3:
+                self.indice = 1
+            else:
+                self.indice = 2 if self.visible and self.indice == 0 else 0
             self.visible = True
         print('Boton', numero, 'OLED', self.visible, 'QR', self.indice)
         if self.visible:
