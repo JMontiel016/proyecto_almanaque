@@ -5,6 +5,7 @@ import 'package:flutter/material.dart'; // Lienzo y colores.
 import 'package:flutter/scheduler.dart'; // Animación al ritmo de la pantalla.
 
 import 'fauna_espera.dart';
+import 'arcade.dart';
 import 'clima.dart' show ClimaCinematica, EstadoClima, ubicacionesCharcos;
 
 class Escenario extends StatefulWidget {
@@ -63,7 +64,9 @@ class _EstadoEscenario extends State<Escenario>
   void didUpdateWidget(covariant Escenario anterior) {
     super.didUpdateWidget(anterior);
     if (widget.estado['sala'] != anterior.estado['sala']) {
-      climaCarrera = ClimaCinematica(int.tryParse(widget.estado['sala']?.toString() ?? '', radix: 16) ?? 0);
+      climaCarrera = ClimaCinematica(
+          int.tryParse(widget.estado['sala']?.toString() ?? '', radix: 16) ??
+              0);
     }
     if (esEspera(widget.estado) && !esEspera(anterior.estado)) {
       inicioEspera = tiempoActual / 1000;
@@ -87,7 +90,10 @@ class _EstadoEscenario extends State<Escenario>
     final etiqueta = switch (estado['estado']) {
       'cuenta' when estado['pausada'] != true =>
         '${(estado['cuenta'] as num).ceil()}',
-      'terminada' => 'Fin de la ronda',
+      'terminada' =>
+        (estado['jugadores'] as List?)?.firstOrNull?['completo'] == true
+            ? '¡100 niveles!'
+            : 'Fin de la ronda',
       'jugando' || 'cuenta' when estado['pausada'] == true => 'En pausa',
       _ => '',
     };
@@ -96,11 +102,19 @@ class _EstadoEscenario extends State<Escenario>
       borderRadius: BorderRadius.circular(24),
       child: Stack(fit: StackFit.expand, children: [
         CustomPaint(
-            painter: _Dibujo(estado, widget.propio, recibido, pulsos, fauna, climaCarrera,
+            painter: _Dibujo(
+                estado, widget.propio, recibido, pulsos, fauna, climaCarrera,
                 esperando: esperando,
                 inicioEspera: inicioEspera,
                 ultimoToque: ultimoToque)),
-        if (esperando && estado['estado'] != 'cuenta')
+        if (esperando &&
+            estado['estado'] == 'espera' &&
+            estado['modo'] == 'vuelo')
+          GestureDetector(behavior: HitTestBehavior.opaque, onTap: saludar),
+        if (esperando &&
+            estado['modo'] != 'vuelo' &&
+            estado['modo'] != 'vibora' &&
+            estado['estado'] != 'cuenta')
           LayoutBuilder(builder: (_, limites) {
             final size = Size(limites.maxWidth, limites.maxHeight);
             return ValueListenableBuilder<double>(
@@ -210,9 +224,11 @@ class _Dibujo extends CustomPainter {
     final noche = espera == null ? 0.0 : _noche(espera);
     Color cielo(int dia, int oscuro) {
       final base = Color.lerp(Color(dia), Color(oscuro), noche)!;
-      final tormenta = Color.lerp(const Color(0xFF53666B), const Color(0xFF212D45), noche)!;
+      final tormenta =
+          Color.lerp(const Color(0xFF53666B), const Color(0xFF212D45), noche)!;
       return Color.lerp(base, tormenta, clima.nubes * .51)!;
     }
+
     final pintura = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
@@ -308,49 +324,72 @@ class _Dibujo extends CustomPainter {
     for (var i = 0; i < ubicacionesCharcos.length; i++) {
       final nivel = clima.agua * (i == 0 ? 1 : .89);
       // La posición es del terreno, por eso pasa junto al corredor.
-      final x = ((ubicacionesCharcos[i] * 1000 - camara) % 1000) * size.width / 1000;
+      final x =
+          ((ubicacionesCharcos[i] * 1000 - camara) % 1000) * size.width / 1000;
       final lugar = Offset(x, suelo + 3);
       final ancho = (.035 + sqrt(nivel) * .115) * size.width;
       final alto = 3 + nivel * 8;
       final opacidad = (nivel * 3.2).clamp(0.0, 1.0);
       final charco = Rect.fromCenter(center: lugar, width: ancho, height: alto);
-      canvas.drawOval(charco.inflate(1.6), pintura
-        ..color = const Color(0xFF263E34).withValues(alpha: opacidad * .63));
-      canvas.drawOval(charco, pintura
-        ..color = const Color(0xFF598C86).withValues(alpha: opacidad * .9));
-      canvas.drawOval(Rect.fromCenter(center: lugar.translate(-ancho * .16, -alto * .14),
-        width: ancho * .55, height: 1.5), pintura
-        ..color = const Color(0xFFA1C5AA).withValues(alpha: opacidad * .62));
+      canvas.drawOval(
+          charco.inflate(1.6),
+          pintura
+            ..color =
+                const Color(0xFF263E34).withValues(alpha: opacidad * .63));
+      canvas.drawOval(
+          charco,
+          pintura
+            ..color = const Color(0xFF598C86).withValues(alpha: opacidad * .9));
+      canvas.drawOval(
+          Rect.fromCenter(
+              center: lugar.translate(-ancho * .16, -alto * .14),
+              width: ancho * .55,
+              height: 1.5),
+          pintura
+            ..color =
+                const Color(0xFFA1C5AA).withValues(alpha: opacidad * .62));
 
       if (clima.lluvia > .04) {
-        pintura..style = PaintingStyle.stroke..strokeWidth = 1;
+        pintura
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1;
         for (var toque = 0; toque < 3; toque++) {
           final onda = (tiempo * 1.8 + toque * .38 + i * .24) % 1;
           pintura.color = const Color(0xFFD3E8D6)
-            .withValues(alpha: clima.lluvia * (1 - onda) * .66);
-          canvas.drawOval(Rect.fromCenter(center: lugar.translate((toque - 1) * ancho * .25, 0),
-            width: 3 + onda * 13, height: 1 + onda * 4), pintura);
+              .withValues(alpha: clima.lluvia * (1 - onda) * .66);
+          canvas.drawOval(
+              Rect.fromCenter(
+                  center: lugar.translate((toque - 1) * ancho * .25, 0),
+                  width: 3 + onda * 13,
+                  height: 1 + onda * 4),
+              pintura);
         }
         pintura.style = PaintingStyle.fill;
       }
     }
   }
 
-  void huellasDelSuelo(Canvas canvas, Size size, double suelo, EstadoClima clima) {
-    final pintura = Paint()..color = const Color(0xFF82906A).withValues(alpha: .79 - clima.agua * .53);
+  void huellasDelSuelo(
+      Canvas canvas, Size size, double suelo, EstadoClima clima) {
+    final pintura = Paint()
+      ..color =
+          const Color(0xFF82906A).withValues(alpha: .79 - clima.agua * .53);
     for (final marca in ubicacionesHuellas) {
       final lugar = Offset(marca * size.width, suelo);
       for (var i = 0; i < 3; i++) {
         final pie = lugar.translate(i * 9.0 - 5, 3 + (i % 2) * 2);
-        canvas.drawOval(Rect.fromCenter(center: pie, width: 4.7, height: 3.7), pintura);
+        canvas.drawOval(
+            Rect.fromCenter(center: pie, width: 4.7, height: 3.7), pintura);
         for (final dedo in [-1, 0, 1]) {
-          canvas.drawCircle(pie.translate(2 + dedo * .9, -2.1 + dedo * 1.2), .85, pintura);
+          canvas.drawCircle(
+              pie.translate(2 + dedo * .9, -2.1 + dedo * 1.2), .85, pintura);
         }
       }
     }
   }
 
-  void gotas(Canvas canvas, Size size, double suelo, double tiempo, EstadoClima clima) {
+  void gotas(Canvas canvas, Size size, double suelo, double tiempo,
+      EstadoClima clima) {
     if (clima.lluvia < .015) return;
     final pintura = Paint()..strokeCap = StrokeCap.round;
     for (var i = 0; i < 66; i++) {
@@ -360,8 +399,10 @@ class _Dibujo extends CustomPainter {
       final largo = 6.0 + i % 6;
       pintura
         ..strokeWidth = i % 5 == 0 ? 1.15 : .65
-        ..color = const Color(0xFFD1E7EB).withValues(alpha: clima.lluvia * (i % 5 == 0 ? .38 : .21));
-      canvas.drawLine(Offset(x, y), Offset(x - largo * .31, y + largo), pintura);
+        ..color = const Color(0xFFD1E7EB)
+            .withValues(alpha: clima.lluvia * (i % 5 == 0 ? .38 : .21));
+      canvas.drawLine(
+          Offset(x, y), Offset(x - largo * .31, y + largo), pintura);
     }
   }
 
@@ -651,8 +692,8 @@ class _Dibujo extends CustomPainter {
     canvas.restore();
   }
 
-  void cieloEnMovimiento(
-      Canvas canvas, Size size, double t, double noche, Paint pintura, EstadoClima clima) {
+  void cieloEnMovimiento(Canvas canvas, Size size, double t, double noche,
+      Paint pintura, EstadoClima clima) {
     final w = size.width;
     final h = size.height;
     final radio = min(w, h) * .09;
@@ -661,8 +702,8 @@ class _Dibujo extends CustomPainter {
     final avanceLuna =
         ((fase - segundosPorFase) / segundosPorFase).clamp(0.0, 1.0);
     if (noche > .25) {
-      pintura.color =
-          const Color(0xFFFFEDC9).withValues(alpha: (noche - .25) * .86 * (1 - clima.nubes));
+      pintura.color = const Color(0xFFFFEDC9)
+          .withValues(alpha: (noche - .25) * .86 * (1 - clima.nubes));
       for (var i = 0; i < 17; i++) {
         final x = w * ((i * 37 + 17) % 97) / 97;
         final y = h * (.06 + ((i * 23) % 37) / 100);
@@ -707,15 +748,23 @@ class _Dibujo extends CustomPainter {
         w * (.10 + .80 * avanceSol), h * (.48 - .30 * sin(pi * avanceSol)));
     final luna = Offset(
         w * (.10 + .80 * avanceLuna), h * (.47 - .28 * sin(pi * avanceLuna)));
-    canvas.drawCircle(sol, radio,
-        pintura..color = const Color(0xFFFFCC79).withValues(alpha: (1 - noche) * (1 - clima.nubes)));
-    canvas.drawCircle(luna, radio * .64,
-        pintura..color = const Color(0xFFDCE8FF).withValues(alpha: noche * (1 - clima.nubes)));
+    canvas.drawCircle(
+        sol,
+        radio,
+        pintura
+          ..color = const Color(0xFFFFCC79)
+              .withValues(alpha: (1 - noche) * (1 - clima.nubes)));
+    canvas.drawCircle(
+        luna,
+        radio * .64,
+        pintura
+          ..color = const Color(0xFFDCE8FF)
+              .withValues(alpha: noche * (1 - clima.nubes)));
 
-    pintura.color =
-        Color.lerp(
-          Color.lerp(const Color(0x6FFFE6B3), const Color(0x447E90BA), noche),
-          const Color(0xAA536572), clima.nubes)!;
+    pintura.color = Color.lerp(
+        Color.lerp(const Color(0x6FFFE6B3), const Color(0x447E90BA), noche),
+        const Color(0xAA536572),
+        clima.nubes)!;
     for (var i = 0; i < 3; i++) {
       final x = (w * (.15 + i * .36) + t * (6 + i * 2)) % (w + 120) - 58;
       final y = h * (.15 + i * .10);
@@ -732,7 +781,8 @@ class _Dibujo extends CustomPainter {
     }
 
     pintura
-      ..color = const Color(0xFF182D31).withValues(alpha: (1 - noche) * (1 - clima.lluvia) * .78)
+      ..color = const Color(0xFF182D31)
+          .withValues(alpha: (1 - noche) * (1 - clima.lluvia) * .78)
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeWidth = 1.3;
@@ -752,7 +802,8 @@ class _Dibujo extends CustomPainter {
 
   void mariposa(Canvas canvas, Offset lugar, double t, double opacidad) {
     final alas = 2.1 + 4 * sin(t * 24).abs();
-    final pintura = Paint()..color = const Color(0xFFF8AD65).withValues(alpha: opacidad);
+    final pintura = Paint()
+      ..color = const Color(0xFFF8AD65).withValues(alpha: opacidad);
     for (final lado in [-1, 1]) {
       canvas.drawOval(
           Rect.fromCenter(
@@ -861,7 +912,8 @@ class _Dibujo extends CustomPainter {
           canvas,
           Offset(insecto.x * size.width,
               suelo - insecto.y * min(size.height * .87, size.width * .66)),
-          t, pose.vueloVisible);
+          t,
+          pose.vueloVisible);
     }
     if (!cuenta && desdeToque >= 0 && desdeToque < 1.15) {
       corazon(
@@ -966,8 +1018,9 @@ class _Dibujo extends CustomPainter {
         final salto = sin(pi * progreso);
         final entrada = 1 - pose.entradaRana;
         final rana = lugar.translate(
-          progreso * pose.sentidoRana * 50 + entrada * (lugar.dx > 200 ? 52 : -52),
-          -4 - salto * 29 - sin(pi * entrada) * 12);
+            progreso * pose.sentidoRana * 50 +
+                entrada * (lugar.dx > 200 ? 52 : -52),
+            -4 - salto * 29 - sin(pi * entrada) * 12);
         canvas.drawOval(
             Rect.fromCenter(center: rana.translate(0, 3), width: 13, height: 4),
             pintura
@@ -1134,24 +1187,40 @@ class _Dibujo extends CustomPainter {
     }
 
     pata(29, fase + pi, sombra);
-    canvas.drawOval(const Rect.fromLTWH(0, -50, 47, 27), pintura..color = color);
-    canvas.drawPath(Path()
-      ..moveTo(22, -30)
-      ..quadraticBezierTo(41, -39 + descenso * .5, nuca.dx + 11, nuca.dy + 11)
-      ..quadraticBezierTo(nuca.dx + 2, nuca.dy - 13, nuca.dx - 10, nuca.dy - 5)
-      ..quadraticBezierTo(28, -55 + descenso * .45, 25, -47)
-      ..close(), pintura);
-    canvas.drawPath(Path()
-      ..moveTo(31, -35)
-      ..quadraticBezierTo(48, -45 + descenso * .52, nuca.dx + 3, nuca.dy + 9)
-      ..lineTo(nuca.dx + 12, nuca.dy + 6)
-      ..quadraticBezierTo(52, -38 + descenso * .46, 31, -35)..close(),
-      pintura..color = crema);
+    canvas.drawOval(
+        const Rect.fromLTWH(0, -50, 47, 27), pintura..color = color);
+    canvas.drawPath(
+        Path()
+          ..moveTo(22, -30)
+          ..quadraticBezierTo(
+              41, -39 + descenso * .5, nuca.dx + 11, nuca.dy + 11)
+          ..quadraticBezierTo(
+              nuca.dx + 2, nuca.dy - 13, nuca.dx - 10, nuca.dy - 5)
+          ..quadraticBezierTo(28, -55 + descenso * .45, 25, -47)
+          ..close(),
+        pintura);
+    canvas.drawPath(
+        Path()
+          ..moveTo(31, -35)
+          ..quadraticBezierTo(
+              48, -45 + descenso * .52, nuca.dx + 3, nuca.dy + 9)
+          ..lineTo(nuca.dx + 12, nuca.dy + 6)
+          ..quadraticBezierTo(52, -38 + descenso * .46, 31, -35)
+          ..close(),
+        pintura..color = crema);
     pata(13, fase, color, elevacionRascado: rascado);
 
-    pintura..color = sombra..style = PaintingStyle.stroke
-      ..strokeWidth = 5..strokeCap = StrokeCap.round;
-    canvas.drawPath(Path()..moveTo(40, -43)..lineTo(50, -35)..lineTo(57, -39), pintura);
+    pintura
+      ..color = sombra
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(
+        Path()
+          ..moveTo(40, -43)
+          ..lineTo(50, -35)
+          ..lineTo(57, -39),
+        pintura);
 
     final giro = (mirada * pi / 2 + mirarAtras * pi).clamp(0.0, pi);
     canvas.save();
@@ -1169,62 +1238,84 @@ class _Dibujo extends CustomPainter {
     final apertura = 13 * boca;
     final pintura = Paint();
 
-    canvas.drawPath(Path()
-      ..moveTo(-10 - perfil * 3, -8)
-      ..quadraticBezierTo(-8 - perfil * 12, -22, -1 - perfil * 7, -15)
-      ..quadraticBezierTo(4 - perfil * 5, -25, 9 - perfil, -16)
-      ..lineTo(12, -8)..close(), pintura..color = const Color(0xFFFFCB73));
-    canvas.drawOval(Rect.fromCenter(center: Offset(3 * perfil, -1),
-      width: 34, height: 30), pintura..color = color);
+    canvas.drawPath(
+        Path()
+          ..moveTo(-10 - perfil * 3, -8)
+          ..quadraticBezierTo(-8 - perfil * 12, -22, -1 - perfil * 7, -15)
+          ..quadraticBezierTo(4 - perfil * 5, -25, 9 - perfil, -16)
+          ..lineTo(12, -8)
+          ..close(),
+        pintura..color = const Color(0xFFFFCB73));
+    canvas.drawOval(
+        Rect.fromCenter(center: Offset(3 * perfil, -1), width: 34, height: 30),
+        pintura..color = color);
 
     final hocico = Offset(distancia, 4 + 4 * frente);
     final ancho = 23 + frente * 3;
     final mandibula = hocico.translate(-perfil * apertura * .32, 3 + apertura);
-    canvas.drawOval(Rect.fromCenter(center: mandibula, width: ancho - 2, height: 12),
-      pintura..color = crema);
+    canvas.drawOval(
+        Rect.fromCenter(center: mandibula, width: ancho - 2, height: 12),
+        pintura..color = crema);
     if (apertura > .25) {
-      canvas.drawPath(Path()
-        ..moveTo(hocico.dx - ancho * .40, hocico.dy + 2)
-        ..lineTo(hocico.dx + ancho * .40, hocico.dy + 2)
-        ..quadraticBezierTo(mandibula.dx + ancho * .48, mandibula.dy + 3, mandibula.dx, mandibula.dy + 5)
-        ..quadraticBezierTo(mandibula.dx - ancho * .46, mandibula.dy + 3, hocico.dx - ancho * .40, hocico.dy + 2)
-        ..close(), pintura..color = const Color(0xFF502C35));
+      canvas.drawPath(
+          Path()
+            ..moveTo(hocico.dx - ancho * .40, hocico.dy + 2)
+            ..lineTo(hocico.dx + ancho * .40, hocico.dy + 2)
+            ..quadraticBezierTo(mandibula.dx + ancho * .48, mandibula.dy + 3,
+                mandibula.dx, mandibula.dy + 5)
+            ..quadraticBezierTo(mandibula.dx - ancho * .46, mandibula.dy + 3,
+                hocico.dx - ancho * .40, hocico.dy + 2)
+            ..close(),
+          pintura..color = const Color(0xFF502C35));
     }
     canvas.drawOval(Rect.fromCenter(center: hocico, width: ancho, height: 14),
-      pintura..color = Color.lerp(color, crema, .32)!);
+        pintura..color = Color.lerp(color, crema, .32)!);
 
     final ojoCercano = Offset(5.5 * perfil - 8 * frente, -5);
     ojoMascota(canvas, ojoCercano, parpadeo);
     final ojoLejano = Offset(5.5 * perfil + 8 * frente, -5);
-    ojoMascota(canvas, ojoLejano, parpadeo, visibilidad: ((frente - .32) / .53).clamp(0.0, 1.0));
+    ojoMascota(canvas, ojoLejano, parpadeo,
+        visibilidad: ((frente - .32) / .53).clamp(0.0, 1.0));
     pintura.color = sombra;
-    canvas.drawCircle(hocico.translate(7 * perfil - 3.3 * frente, -1.5), 1.33, pintura);
+    canvas.drawCircle(
+        hocico.translate(7 * perfil - 3.3 * frente, -1.5), 1.33, pintura);
     pintura.color = sombra.withValues(alpha: frente);
-    canvas.drawCircle(hocico.translate(7 * perfil + 3.3 * frente, -1.5), 1.28, pintura);
+    canvas.drawCircle(
+        hocico.translate(7 * perfil + 3.3 * frente, -1.5), 1.28, pintura);
   }
 
-  void ojoMascota(Canvas canvas, Offset centro, bool parpadeo, {double visibilidad = 1}) {
+  void ojoMascota(Canvas canvas, Offset centro, bool parpadeo,
+      {double visibilidad = 1}) {
     if (visibilidad <= 0) return;
     final pintura = Paint();
     if (parpadeo) {
-      canvas.drawLine(centro.translate(-3.6, 0), centro.translate(3.6, 0), pintura
-        ..color = const Color(0xFF263D28).withValues(alpha: visibilidad)
-        ..strokeWidth = 2);
+      canvas.drawLine(
+          centro.translate(-3.6, 0),
+          centro.translate(3.6, 0),
+          pintura
+            ..color = const Color(0xFF263D28).withValues(alpha: visibilidad)
+            ..strokeWidth = 2);
       return;
     }
-    canvas.drawOval(Rect.fromCenter(center: centro, width: 9, height: 10),
-      pintura..color = const Color(0xFFFFE4A1).withValues(alpha: visibilidad));
-    canvas.drawOval(Rect.fromCenter(center: centro.translate(.3, .45), width: 3.9, height: 6),
-      pintura..color = const Color(0xFF152920).withValues(alpha: visibilidad));
+    canvas.drawOval(
+        Rect.fromCenter(center: centro, width: 9, height: 10),
+        pintura
+          ..color = const Color(0xFFFFE4A1).withValues(alpha: visibilidad));
+    canvas.drawOval(
+        Rect.fromCenter(
+            center: centro.translate(.3, .45), width: 3.9, height: 6),
+        pintura
+          ..color = const Color(0xFF152920).withValues(alpha: visibilidad));
     canvas.drawCircle(centro.translate(-.8, -1.1), .92,
-      pintura..color = Colors.white.withValues(alpha: visibilidad));
+        pintura..color = Colors.white.withValues(alpha: visibilidad));
   }
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final demora =
-        min(.12, DateTime.now().difference(recibido).inMilliseconds / 1000);
+    final demora = estado["local"] == true
+        ? 0.0
+        : min(.12, DateTime.now().difference(recibido).inMilliseconds / 1000);
     final escala = size.width / 1000;
     final suelo = _suelo(size);
     final activo = estado['estado'] == 'jugando' && estado['pausada'] != true;
@@ -1232,6 +1323,86 @@ class _Dibujo extends CustomPainter {
     final indicePropio =
         jugadores.indexWhere((j) => j['identificador'] == propio);
     final espera = esperando ? max(0.0, pulsos.value - inicioEspera) : null;
+    if (estado['modo'] == 'vuelo' || estado['modo'] == 'vibora') {
+      final j = indicePropio < 0 ? null : jugadores[indicePropio] as Map;
+      final t = espera ??
+          (estado['tiempo_carrera'] as num).toDouble() + (activo ? demora : 0);
+      final mundo = (j?['distancia'] as num? ?? 140).toDouble();
+      if (j == null) return;
+      if (estado['modo'] == 'vibora') {
+        tablero(canvas, size, j);
+        return;
+      }
+      cieloPtero(canvas, size, mundo, t);
+      final zoom = size.width / 805;
+      final u = size.height / 300;
+      final reposo = estado['estado'] == 'espera';
+      final salida = reposo
+          ? 0.0
+          : estado['estado'] == 'cuenta'
+              ? (1 - (estado['cuenta'] as num) / 3).clamp(0.0, 1.0)
+              : 1.0;
+      final x = size.width * (.5 - .28 * salida);
+      final base = size.height * .69;
+      if (salida < 1) {
+        final cx = size.width * (.5 - salida * .76);
+        roca(canvas, cx - 105 * escala, base + size.height * .34, 210 * escala,
+            size.height * .34);
+        canvas.drawOval(
+            Rect.fromCenter(
+                center: Offset(cx, base),
+                width: 165 * escala,
+                height: 17 * escala),
+            Paint()..color = const Color(0xff769860));
+      }
+      var alerta = false;
+      for (final o in estado['obstaculos']) {
+        if (esperando) continue;
+        final dx = (o['mundo'] as num) - mundo;
+        if (dx > 0 && dx < 125) alerta = true;
+        final px = x + dx * zoom;
+        final ancho = (o["ancho"] as num? ?? 28) * zoom;
+        final y = (300 - (o['centro'] as num)) * u;
+        final radio = (o['radio'] as num? ?? 70) * u;
+        if (o['cristal'] == true) {
+          for (final lado in [-1, 1]) {
+            final punta = y + lado * (radio + 1);
+            final extremo = lado < 0 ? -10.0 : size.height + 10;
+            canvas.drawRect(
+                Rect.fromLTRB(px, min(extremo, punta + lado * 20), px + ancho,
+                    max(extremo, punta + lado * 20)),
+                Paint()..color = const Color(0xff934d71));
+            canvas.drawPath(
+                Path()
+                  ..moveTo(px - 4, punta + lado * 22)
+                  ..lineTo(px + ancho / 2, punta)
+                  ..lineTo(px + ancho + 4, punta + lado * 22)
+                  ..close(),
+                Paint()..color = const Color(0xffffdc8b));
+          }
+          continue;
+        }
+        risco(canvas, Rect.fromLTRB(px, -10, px + ancho, y - radio),
+            o['movil'] == true);
+        risco(
+            canvas,
+            Rect.fromLTRB(px, y + radio, px + ancho, size.height + 10),
+            o['movil'] == true);
+      }
+      final toque = t - ultimoToque;
+      final asustado = esperando && toque >= 0 && toque < 1.4;
+      final salto = asustado ? sin(pi * toque / 1.4) * 90 : 0;
+      final escalaAve =
+          1.65 * escala * (1 - salida) + min(zoom * 1.14, u * 1.16) * salida;
+      final y = (base - 15 * escalaAve + sin(t * 3) * escala) * (1 - salida) +
+          (300 - (j['altura'] as num)) * u * salida -
+          salto * u -
+          34 * escala * sin(pi * salida);
+      ptero(canvas, Offset(x, y), escalaAve, t, asustado || alerta,
+          posado: reposo && !asustado);
+      if (asustado) corazon(canvas, Offset(x + 27, y - 22), 1 - toque / 1.4);
+      return;
+    }
     if (espera != null) {
       final ambiente = fauna.clima.en(espera);
       paisaje(canvas, size, suelo, 0, espera, ambiente);
@@ -1292,7 +1463,7 @@ class _Dibujo extends CustomPainter {
         final impulso = (jugador['impulso'] as num? ?? 0).toDouble();
         final seMueve = vivo && jugador['en_pausa'] != true && activo;
         if (seMueve && (altura > 0 || impulso > 0)) {
-          altura = max(0, altura + impulso * demora - 750 * demora * demora);
+          altura = max(0, altura + impulso * demora - 540 * demora * demora);
         }
         final color =
             vivo ? colores[i % colores.length] : const Color(0xFF909286);

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zunpi/juego/clima.dart';
+import 'package:kinex32/juego/clima.dart';
 
 void main() {
   test('el suelo empieza seco, acumula agua y se seca después de la lluvia', () {

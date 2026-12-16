@@ -1,8 +1,8 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zunpi/juego/fauna_espera.dart';
-import 'package:zunpi/juego/clima.dart' show ClimaCinematica, EstadoClima;
+import 'package:kinex32/juego/fauna_espera.dart';
+import 'package:kinex32/juego/clima.dart' show ClimaCinematica, EstadoClima;
 
 class _TiempoSeco extends ClimaCinematica {
   _TiempoSeco() : super(0);

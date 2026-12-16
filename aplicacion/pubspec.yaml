@@ -1,8 +1,8 @@
-# Identificador técnico; el nombre visible es Zunpi.
-name: zunpi
-description: Dinosaurio multijugador con seguimiento corporal Python.
+# Identificador técnico; el nombre visible es Kinex32.
+name: kinex32
+description: Kinex32 arcade local por Wi-Fi.
 publish_to: none
-version: 0.4.0+4
+version: 1.3.0+23
 environment:
   sdk: '>=3.6.0 <4.0.0'
 dependencies:
@@ -22,4 +22,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icono.png
-    - assets/selva_zunpi.webp
+    - assets/selva_kinex32.webp

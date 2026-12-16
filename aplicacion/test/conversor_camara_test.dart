@@ -3,7 +3,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as imagen;
-import 'package:zunpi/servicios/conversor_camara.dart';
+import 'package:kinex32/servicios/conversor_camara.dart';
 
 Map cuadro({int giro = 0, bool espejo = false, bool oscuro = false}) {
   const ancho = 16, alto = 8;

@@ -74,10 +74,10 @@ class _EstadoInvitacion extends State<Invitacion> {
         uri.host.isEmpty || esLocal(uri) || uri.userInfo.isNotEmpty ||
         uri.hasQuery || uri.hasFragment ||
         uri.path.replaceAll('/', '').isNotEmpty) {
-      setState(() => aviso = 'Usá la IP de la PC, por ejemplo http://192.168.1.50:8001.');
+      setState(() => aviso = 'Usá la IP de la PC, por ejemplo http://192.168.1.50:8011.');
       return;
     }
-    final base = texto.contains('://') || uri.hasPort ? uri : uri.replace(port: 8001);
+    final base = texto.contains('://') || uri.hasPort ? uri : uri.replace(port: 8011);
     setState(() {
       destino = base.replace(path: '').toString();
       direccion.text = destino;
@@ -92,7 +92,7 @@ class _EstadoInvitacion extends State<Invitacion> {
       width: 300,
       child: SingleChildScrollView(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Escaneá este QR desde Zunpi', textAlign: TextAlign.center),
+          const Text('Escaneá este QR desde Kinex32', textAlign: TextAlign.center),
           const SizedBox(height: 16),
           if (buscando) const Padding(
             padding: EdgeInsets.all(24), child: CircularProgressIndicator()),
@@ -102,7 +102,7 @@ class _EstadoInvitacion extends State<Invitacion> {
               color: Colors.white,
               padding: const EdgeInsets.all(12),
               child: QrImageView(
-                data: jsonEncode({'juego': 'Zunpi', 'version': 1,
+                data: jsonEncode({'juego': 'Kinex32', 'version': 1,
                   'servidor': destino, 'sala': widget.sala}),
                 version: QrVersions.auto,
                 size: (lado - 24).clamp(0.0, 256.0).toDouble(),
@@ -136,7 +136,7 @@ class _EstadoInvitacion extends State<Invitacion> {
             autocorrect: false,
             decoration: const InputDecoration(
               labelText: 'Dirección del servidor',
-              hintText: 'http://192.168.1.50:8001'),
+              hintText: 'http://192.168.1.50:8011'),
             onSubmitted: (_) => aplicar(),
           ),
           TextButton.icon(onPressed: aplicar,

@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kinex32">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#091310">
+<link rel="apple-touch-icon" href="/icono.jpg">
+<link rel="icon" href="/icono.jpg">
+<title>Kinex32</title>
+<style>
+:root{--accent:#b9fb6c;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{max-width:620px;margin:auto;background:#091310;color:#f5f6e9;font:16px system-ui;padding:16px 18px 40px;padding-top:max(16px,env(safe-area-inset-top))}
+header,section,nav,article,.scores,.qr{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{font:bold italic 28px system-ui;font-weight:950;letter-spacing:-1.2px;margin-bottom:16px}
+em,a,b,#stats,summary{color:var(--accent)}
+small,p,#rank{font:14px/1.5 system-ui;letter-spacing:0;color:#b2c4ba}
+#wifi{font-size:12px;display:flex;gap:6px;align-items:center}
+#wifi:before{content:"";background:#f5b651;border-radius:50%;width:8px;height:8px}
+#wifi.ok:before{background:var(--accent);box-shadow:0 0 12px var(--accent)}
+button,input{padding:14px 10px;flex:1;min-width:0;font:bold 16px system-ui;border:1px solid #30463c;border-radius:8px;background:#17241f;touch-action:manipulation;color:inherit}
+button,summary{cursor:pointer}
+input{font-weight:400;flex:1.2}
+input:focus,button:focus-visible{outline:2px solid var(--accent)}
+#stage{position:relative;border-radius:10px;overflow:hidden;background:#10231f}
+#game{display:block;width:100%;aspect-ratio:2}
+#cover{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:5%;background:repeating-linear-gradient(transparent 0px 3px,#0002 3px 4px),linear-gradient(90deg,#05110ff7,#05110fa6 38%,transparent 70%);pointer-events:none}
+#cover span,nav button,.scores button{font:bold 13px monospace;letter-spacing:1px;text-transform:uppercase;color:var(--accent)}
+#title{font:italic 950 clamp(28px,9vw,56px)/1 system-ui;letter-spacing:-1px;text-transform:uppercase;margin-bottom:5px}
+nav{gap:0;margin:8px 0 18px}
+nav button,.scores button{border:0;background:none;color:#a6b4ac;border-radius:0}
+nav button{border-bottom:2px solid #ffffff1c}
+button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:#ffffff08}
+button:active{transform:translateY(2px)}
+#go{background:var(--accent);color:#091310;font-weight:850;border-color:transparent}
+#go:disabled{opacity:.5}
+.scores{border-block:1px solid #273631;margin:22px 0 8px;gap:0}
+.scores button{flex:0 0 62px;padding:12px 6px}
+h2{font-size:16px;margin:14px 0;flex:1}
+article{padding:9px 0;border-bottom:1px solid #273631;overflow-wrap:anywhere}
+article b{white-space:nowrap;font-family:monospace}
+#rank,#live{padding:6px 0;color:#bed0c8;font-size:14px}
+h3{font:700 11px monospace;letter-spacing:1.3px;color:var(--accent);margin:18px 0 0;text-transform:uppercase}
+article small{display:block;font-size:12px}
+#live article span:before{content:'● ';color:#b7fc6c}
+#hud{font:700 14px monospace}
+#hud small{text-align:right}
+#meter{height:3px;background:#33483e;display:none}
+body.partida #meter{display:block}
+#meter div{height:100%;background:var(--accent);transition:width .2s}
+#banner{flex:1;text-align:center;font:700 15px monospace}
+#exit{flex:0 0 76px}
+
+summary{text-align:center;list-style:none;padding:16px;font-size:14px;font-weight:600}
+details{margin-top:16px;border-top:1px solid #304638}
+.qr{justify-content:flex-start;gap:16px;margin:16px 0}
+.qr canvas{width:min(47%,178px);image-rendering:pixelated}
+#info p{line-height:1.6}
+summary:after{content:" ＋"}details[open]>summary:after{content:" −"}
+#codes:not([open]) .qr{display:none}
+#codes summary{text-align:left}
+
+#controls{display:flex;gap:8px;margin-top:14px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#controls button{font-size:24px;padding:18px 0;touch-action:none;border-bottom:3px solid var(--accent)}
+body.partida header,body.partida nav,body.partida #cover,body.partida footer,body:not(.partida) #controls,body:not(.partida) #hud{display:none}
+body.partida #game{aspect-ratio:1.5}
+body.partida #stage{max-width:calc((100svh - 210px)*1.5);margin:0 auto}
+#hud{margin:12px 0}
+#lost{color:#ffd485}
+@media(max-height:490px) and (orientation:landscape){
+body.partida #stage{float:left;width:54%;max-width:calc((100svh - 40px)*1.5);margin-right:12px}
+body.partida #controls{display:grid;grid-template-columns:1fr 1fr}
+body.partida #controls button{padding:10px 0}}
+</style>
+<header><div>KINEX<em>32</em></div><small id="wifi">Conectando…</small></header>
+<p id="lost" hidden>Elegí la red Kinex32 y mantené la conexión sin internet. <a href="/">Reintentar</a></p>
+<div id="stage"><canvas width="900" height="450" id="game"></canvas>
+<div id="cover"><span id="index"></span><div><div id="title"></div><span id="genre"></span></div></div></div>
+<nav><button data-mode="dino">Dino</button><button data-mode="vuelo">Ptero</button><button data-mode="vibora">Viborita</button></nav>
+<div id="meter"><div id="fill"></div></div><section id="hud"><span id="stats"></span><small id="status"></small></section>
+<section><input maxlength="16" id="name" placeholder="Tu nombre" required aria-label="Tu nombre"><button id="go" disabled>▶ Jugar</button><button id="exit" hidden>Salir</button></section>
+<div id="controls"></div>
+<footer>
+<div class="scores"><h2 id="heading">Ranking</h2><button id="web">Web</button><button id="appTab">App</button></div>
+<h3 id="online">En línea</h3><div id="live"></div><h3>Mejores marcas</h3><div id="rank"></div>
+<details id="info"><summary>ⓘ &nbsp; Acerca de</summary>
+<h2>Acerca de Kinex32</h2>
+<p>Tres desafíos arcade para compartir con quien esté cerca. Poné a prueba tus reflejos en la carrera, controlá la altura en vuelo o encontrá una salida en el laberinto. Cada juego tiene su propio récord.</p>
+<h2>Antes de empezar</h2>
+<p>Unite al Wi-Fi Kinex32 y elegí mantener la conexión aunque el celular avise que no hay internet. Escribí tu nombre, elegí un juego y tocá Jugar. En la web usás los botones de la pantalla. En la app de Android jugás con tus movimientos.</p>
+<h2 style="color:#c0fa69">Dino &nbsp; / &nbsp; Carrera</h2>
+<p>Tocá Saltar antes de cada barrera. Mantené la flecha derecha para acelerar o la izquierda para bajar el ritmo. A medida que avanzás, cambia el tamaño de los obstáculos. Sumás puntos por la distancia recorrida.</p>
+<h2 style="color:#ffad64">Ptero &nbsp; / &nbsp; Vuelo</h2>
+<p>Mantené ↑ o ↓ para cambiar de altura. Soltá para volar recto. Pasá entre las torres y anticipá el movimiento de las naranjas. Cada cruce vale 100 puntos y cada segundo de vuelo suma uno.</p>
+<h2 style="color:#61f0d1">Viborita &nbsp; / &nbsp; Laberinto</h2>
+<p>Tocá una flecha para girar. Si cruzás un borde, salís por el opuesto. Evitá las barreras naranjas y tu propia cola. Cada manzana suma 10 puntos. Juntá tres para avanzar al siguiente de los 100 niveles.</p>
+<h2>Competencia en vivo</h2>
+<p>En línea muestra quién está jugando y cómo va su partida. Mejores marcas guarda tu mejor puntaje y hasta dónde llegaste. Elegí Web o App para ver cada competencia por separado. Usá siempre el mismo nombre y elegí uno distinto al de tus amigos.</p>
+<h2>Creadores</h2><p>Jaime Montiel e Isaias Miranda</p>
+<details id="codes"><summary>Códigos QR</summary>
+<div class="qr"><canvas id="wifiqr"></canvas><p><b>01 &nbsp; Wi-Fi</b><br>Red Kinex32<br>Clave jugar321</p></div>
+<div class="qr"><canvas id="apkqr"></canvas><p><b>02 &nbsp; Android</b><br>Descargá la app mientras otro Android tenga Kinex32 abierto.</p></div>
+<div class="qr"><canvas id="jugarqr"></canvas><p><b>03 &nbsp; Jugar iOS</b><br>Abrí el juego en Safari.</p></div>
+</details></details></footer>
+<script src="/motor.js"></script>
+<script>
+const el=id=>document.getElementById(id), c=el('game').getContext('2d'),
+ titles={dino:'Dino',vuelo:'Ptero',vibora:'Viborita'};
+let mode='',order=0,phase='',started=false;
+const rect=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(x,y,w,h)};
+function circle(x,y,r,color){c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+const sprites=[["                  #########  ", "                ############ ", "               ###  #########", "               ###  #########", "              ###############", "              ###### # # # # ", "             ######          ", "            ######### # # #  ", "           ################  ", "          ############       ", "         ###########         ", "#       ###############      ", "##    ##############  #      ", " ##################          ", "  ###############            ", "    #############            ", "      ###########            ", "       ####  ####            ", "       ###    ###            ", "      ###     ##             ", "      ##      ##             ", "      ####    ####           "], ["####                            ", " #######                        ", "  ##########          ##        ", "    ##########         ####     ", "      ##########       ## ##    ", "        #########     #######   ", "         #########   ###########", "            #############       ", "        ###############         ", "   #################            ", "#########   #######             ", "           ######               ", "         ######                 ", "        ####                    ", "       ##                       "], ["     #############     ", "   #################   ", "  ###################  ", "  ####           ####  ", "  ####    ###### ####  ", "  ####   ###  ## ####  ", "  ####   ###  ## ####  ", "  ####   ####### ####  ", "  ####    #####  ####  ", "  ####      #    ####  ", "  ####     # #   ####  ", "  ####           ####  ", "  ###################  ", "   #################   ", "     #############     "]],matrices=[[534398079, 273162817, 391416157, 391983709, 390541917, 274324545, 534074751, 166144, 74125815, 247970614, 512875756, 451377085, 467914082, 237161737, 411182176, 29756189, 115511405, 149043768, 496262981, 311324958, 469421561, 118902016, 425600895, 17992513, 402003805, 411450461, 329211741, 148797249, 522080127], [33333631, 17070401, 24400733, 24459101, 24434269, 17041217, 33379711, 52224, 32052339, 12247222, 7047166, 14045726, 31754742, 10007553, 7183972, 15174184, 8360267, 5358336, 3482239, 32626497, 31419229, 31806045, 8747613, 16394561, 29767551], [33372543, 17045313, 24394845, 24421469, 24465245, 17066305, 33379711, 89344, 27191143, 27698739, 24611288, 3515049, 17251275, 25464968, 24245199, 285616, 10445123, 22144256, 20252799, 26288449, 29342813, 16323677, 26833757, 1694529, 19260287]];
+const games=['dino','vuelo','vibora'],colors=['#c0fa69','#ffad64','#61f0d1'];
+let selected=0,accent=colors[0],previewAt=-Infinity;
+function codes(){
+ for(const [i,rows] of matrices.entries()){
+  const canvas=el(['wifiqr','apkqr','jugarqr'][i]),ctx=canvas.getContext('2d');
+  canvas.width=canvas.height=(rows.length+8)*8;
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#000';
+  rows.forEach((row,y)=>{for(let x=0;x<rows.length;x++)if(row&(1<<x))ctx.fillRect(32+8*x,32+8*y,8,8)})
+ }
+ if(location.hash==='#app')location.replace('/apk')
+}
+function sprite(index,cx,bottom,step,t){
+ const map=sprites[index];
+ for(let pass=0;pass<2;pass++){
+  for(const [y,line] of map.entries()){
+   for(let x=0;x<line.length;x++){
+    if(line[x]===' ')continue;
+    const foot=!index&&y>17?(x<12?1:-1)*Math.sin(t*10)*step:0;
+    const wing=index===1&&x<16?(16-x)*Math.sin(t*8)*step*.35:0;
+    rect(Math.round(cx+(x-line.length/2)*step+foot+(!pass?step*.6:0)),Math.round(bottom-(map.length-y)*step+wing+(!pass?step*.8:0)),step+1,step+Math.ceil(step*.4),pass?(y<2?'#ffffde':colors[index]):'#081411')
+   }
+  }
+ }
+}
+function landscape(t,menu){
+ const h=menu?450:600;
+ const g=c.createLinearGradient(0,0,0,h);
+ g.addColorStop(0,'#091623');g.addColorStop(.62,['#658957','#ae5541','#0c8177'][selected]);g.addColorStop(1,'#132525');
+ rect(0,0,900,h,g);
+ for(let k=0;k<54;k++)rect((1800+k*199-t*6%900)%900,k*47%185,3,3,'#ffffff75');
+ const radius=menu?133:82;
+ for(let y=-radius;y<radius;y+=2){
+  if(y>0&&y%18<y*.07)continue;
+  const r=Math.sqrt(radius**2-y**2);
+  rect(670-r,(menu?203:142)+y,2*r,2,accent+(menu?'86':'ad'))
+ }
+ const bands=[['#385944','#223e37','#132a27'],['#854649','#542e41','#2c2033'],['#13504b','#0c3739','#082529']][selected];
+ for(let layer=0;layer<3;layer++){
+  c.beginPath();c.moveTo(0,h);
+  for(let x=0;x<=900;x+=8){
+   const a=(x+t*27*(layer+1))/63;
+   const peak=Math.round((h*.49+layer*h*.127+Math.sin(a*.63+layer*2)*43+Math.sin(a*1.82)*22+Math.sin(a*4)*9)/5)*5;
+   c.lineTo(x,peak);c.lineTo(x+8,peak)
+  }
+  c.lineTo(900,h);c.fillStyle=bands[layer];c.fill()
+ }
+ if(menu||!selected){
+  const base=menu?354:490;
+  rect(0,base,900,h-base,'#0b1719');rect(0,base,900,4,accent);
+  for(let k=0;k<6;k++)rect(0,base+k*k*4,900,2,accent+'55');
+  c.lineWidth=2;c.strokeStyle=accent+'40';c.beginPath();
+  for(let k=-14;k<=14;k++){const x=450+(k-t%1)*40;c.moveTo(x,base);c.lineTo(450+(x-450)*2.7,h)}
+  c.stroke()
+ }
+}
+function preview(now){
+ if(now-previewAt<50)return;
+ previewAt=now;
+ const t=matchMedia('(prefers-reduced-motion: reduce)').matches?0:now*.001;
+ landscape(t,true);
+ sprite(selected,660,selected?305+Math.sin(t*3)*14:350-Math.abs(Math.sin(t*9))*8,selected===1?9:selected===0?9:11,t)
+}
+
+function draw(j,s){
+ const snake=mode==='vibora',fly=mode==='vuelo';
+ if(snake){
+  c.save();c.scale(.9,600/650);
+  for(let y=0;y<13;y++)for(let x=0;x<20;x++)rect(x*50,y*50,50,50,(x+y)%2?'#102921':'#132f28');
+  for(const n of j.muros||[]){
+    const X=n%20*50+2,Y=Math.floor(n/20)*50+2;
+    const [hx,hy]=j.cola[0],d=j.rumbo;
+    const next=((hy+(Math.abs(d)===2?-d/2:0)+13)%13)*20+(hx+(Math.abs(d)===1?d:0)+20)%20;
+    const stripe=next===n?'#fff':'#ff8b43';
+    rect(X,Y,46,46,stripe);rect(X+4,Y+4,38,38,next===n?'#df3026':'#491e21');
+    c.beginPath();c.moveTo(X+9,Y+37);c.lineTo(X+37,Y+9);c.strokeStyle=stripe;c.lineWidth=8;c.stroke()
+  }
+  const [x,y]=j.fruta.map(n=>n*50+25);
+  rect(x-15,y-13,30,32,'#ff495b');rect(x-20,y-7,40,19,'#ff495b');rect(x,y-21,12,7,'#cafa62');rect(x-11,y-9,7,9,'#ffecbb');
+  j.cola.forEach(([a,b],i)=>{const [ox,oy]=j.anterior?.[i]||[a,b],f=j.fraccion??1;
+    const dx=Math.abs(ox-a)>1?(ox<a?1:-1):ox-a;
+    const dy=Math.abs(oy-b)>1?(oy<b?1:-1):oy-b;
+    const X=(a+dx*(1-f))*50+25,Y=(b+dy*(1-f))*50+25;
+    function segment(X,Y){rect(X-21,Y-21,42,42,i?'#35c7a6':'#c1ff77');rect(X-18,Y+13,36,6,'#08735c');if(!i){circle(X-9,Y-6,5,'#142921');circle(X+9,Y-6,5,'#142921')}}
+    segment(X,Y);if(X<25)segment(X+1000,Y);if(X>975)segment(X-1000,Y);if(Y<25)segment(X,Y+650);if(Y>625)segment(X,Y-650);});
+  c.restore();
+ }else{
+  landscape(j.distancia/130,false);
+  for(const o of s.obstaculos){
+   const x=180+(o.mundo-j.distancia)*.9,w=o.ancho*.9;
+   if(fly){
+    const y=600-o.centro*2,r=o.radio*2;
+    for(const [a,b] of [[0,y-r],[y+r,600]]){
+     rect(x,a,w,b-a,'#182b44');rect(x+5,a,7,b-a,'#456085');for(let k=a+16;k<b-10;k+=36)rect(x+3,k,w-6,3,'#0c1927');rect(x-4,a===0?b-7:a,w+8,8,o.movil?'#ff8036':'#73eed5')
+    }
+   }else {
+     const h=2*o.alto,top=490-h;
+     rect(x,top,w,h,'#371e23');rect(x+3,top+3,w-6,h-6,'#9a4e31');
+     rect(x,top,w,6,'#ffd47c');rect(x+5,top+7,5,h-12,'#ed8748');
+     for(let k=top+18;k<475;k+=22){
+      c.beginPath();c.moveTo(x+4,k+6);c.lineTo(x+w/2,k);c.lineTo(x+w-4,k+6);c.strokeStyle='#ffce75';c.lineWidth=4;c.stroke()
+     }
+   }
+  }
+  const y=fly?600-j.altura*2:490-j.altura*2;
+  if(!fly){
+    rect(127,486,92,4,'#05120e');
+    for(let k=0;k<7;k++)rect(125-(j.distancia*.8+k*29)%100,481-k%3*7,8,3,accent+'77')
+  }
+  sprite(selected,fly?180:167,fly?y+24:y-4,fly?3:3.5,s.tiempo_carrera);
+
+ }
+ if(phase==='cuenta'||phase==='terminada'||s.pausada){
+  rect(275,242,350,116,'#0b1b18df');c.fillStyle='#eaff9f';c.font='bold 48px system-ui';c.textAlign='center';
+  c.fillText(phase==='terminada'?'Fin':s.pausada?'Pausa':Math.ceil(s.cuenta),450,316)
+ }
+}
+let j,level=1,last=0,seen=-Infinity,count=0,jump=false,tab='web',busy=false,player='';
+const alive=()=>performance.now()-seen<3800;
+async function api(path,data){
+ const ctrl=new AbortController(),timeout=setTimeout(()=>ctrl.abort(),1700);
+ try{
+ const res=await fetch('/'+path,{cache:'no-store',signal:ctrl.signal,...(data?{method:'POST',body:JSON.stringify(data)}:{})});
+ if(!res.ok)throw Error();
+ return await res.json()
+ }finally{clearTimeout(timeout)}
+}
+async function health(){
+ try{
+  const category=tab,game=mode;
+  const playing=started||phase==='terminada';
+  const s=await api('sala/web/'+game,{
+    nombre:playing?player:el('name').value.trim()||'Invitado',
+    estado:phase||'menu',nivel:j?.nivel||1,puntos:j?.puntos||0,avance:j?.avance||0,
+    ver:playing?null:category
+  });
+  if(category===tab&&game===mode&&s.marcas)tables(s);
+  if(s.juego!=='Kinex32')throw Error();
+  seen=performance.now();
+ }catch{}
+ el('wifi').textContent=alive()?'Red local activa':'Buscando red';
+ el('wifi').classList.toggle('ok',alive());
+ el('lost').hidden=alive()&&!!window.kinex;
+ if(!window.kinex)el('lost').firstChild.textContent='No se pudo cargar el juego. ';
+ el('go').disabled=!alive()||!window.kinex||busy;
+ return alive()
+}
+function show(){
+ draw(j,{obstaculos:j.obstaculos,tiempo_carrera:j.tiempo_intento,cuenta:count,pausada:started&&!alive()});
+ el('stats').textContent='NV '+String(j.nivel).padStart(2,'0')+'   '+String(j.puntos).padStart(5,'0')+' PTS';
+ const segment=mode==='dino'?18:3;
+ const maxLevel=mode==='dino'?8:mode==='vuelo'?10:100;
+ el('fill').style.width=(j.nivel===maxLevel&&mode!=='vibora'?100:100*((mode==='vibora'?j.comidas:j.avance%segment)/segment))+'%';
+ el('status').textContent=started&&!alive()?'Reconectando…':mode==='vibora'?j.comidas+' / 3 manzanas':j.avance+(mode==='vuelo'?' pasos':' m')
+}
+function reset(){order=0;jump=false}
+function choose(m){
+ if(started||busy)return;
+ mode=m;phase='';level=1;reset();
+ selected=games.indexOf(m);accent=colors[selected];
+ document.documentElement.style.setProperty('--accent',accent);
+ el('title').textContent=titles[m];el('genre').textContent=['Carrera','Vuelo','Laberinto'][selected];
+ el('index').textContent='0'+(selected+1)+' / 03   ARCADE';
+ el('game').height=450;previewAt=-Infinity;preview(performance.now());
+
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));
+ if(!window.kinex){el('lost').hidden=false;return}
+ j=JSON.parse(kinex(m,0,0,false,1));
+ el('controls').replaceChildren();
+ const keys=m==='vibora'?[['←',-1],['↑',2],['↓',-2],['→',1]]:m==='vuelo'?[['↑',1],['↓',-1]]:[['←',-1],['Saltar',0],['→',1]];
+ for(const [label,d] of keys){
+  const b=document.createElement('button');b.textContent=label;
+  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);press(d)};
+  b.onlostpointercapture=()=>release(d);
+  el('controls').append(b)
+ }
+ ranking()
+}
+function press(d){if(!started||!alive()||count>0)return;if(!d)jump=true;else if(mode==='vibora')kinex('',0,d,false,1);else order=d}
+function release(d){if(order===d)order=0}
+const arrows={ArrowLeft:-1,ArrowRight:1,ArrowUp:2,ArrowDown:-2,' ':0};
+function key(e){
+ if(!started||!(e.key in arrows))return;
+ e.preventDefault();
+ let d=arrows[e.key];
+ if(mode==='vuelo'){if(Math.abs(d)!==2)return;d/=2}
+ if(mode==='vibora'&&!d||mode==='dino'&&Math.abs(d)===2)return;
+ if(e.type==='keyup')release(d);else if(!e.repeat)press(d)
+}
+window.onkeydown=window.onkeyup=key;
+window.onblur=reset;
+document.onvisibilitychange=()=>{reset();last=performance.now();if(!document.hidden)health()};
+async function save(){
+ if(!j.puntos)return;
+ try{await api('marca/web/'+mode,{nombre:player,puntos:j.puntos,nivel:j.nivel,avance:j.avance});ranking()}
+ catch{el('status').textContent='No se guardó la marca'}
+}
+el('exit').onclick=()=>{
+ if(started)save();
+ started=false;document.body.classList.remove('partida');el('go').hidden=false;
+ el('exit').hidden=true;el('name').hidden=false;el('go').textContent='Jugar';choose(mode)
+};
+el('go').onclick=async()=>{
+ if(started||busy)return;
+ player=el('name').value.trim();if(!player){el('name').value='';el('name').reportValidity();return}
+ busy=true;el('go').disabled=true;
+ const ok=await health();busy=false;el('go').disabled=!ok;if(!ok)return;
+ try{localStorage.setItem('kinex',player)}catch{}
+ el('game').height=600;document.body.classList.add('partida');window.scrollTo(0,0);
+ el('exit').hidden=false;el('go').hidden=el('name').hidden=true;
+ started=true;phase='cuenta';count=3;reset();last=performance.now();
+ j=JSON.parse(kinex(mode,0,0,false,level))
+};
+function tick(now){
+ requestAnimationFrame(tick);
+ if(document.hidden)return;
+ if(!started){if(!phase)preview(now);return}
+ const dt=Math.max(0,Math.min(.06,(now-last)/1000));last=now;
+ if(!alive()){reset();show();return}
+ if(count>0){count-=dt;phase=count>0?'cuenta':'jugando';show();return}
+ j=JSON.parse(kinex('',dt,order,jump,1));jump=false;
+ if(mode==='vibora'&&level!==j.nivel){level=j.nivel;count=2;phase='cuenta';reset()}
+ if(!j.vivo){
+  started=false;phase='terminada';save();if(j.completo)level=1;
+  el('go').hidden=false;el('go').textContent='Reintentar'
+ }
+ show()
+}
+function ranking(){
+ el('heading').textContent='Ranking · '+titles[mode];
+ el('web').setAttribute('aria-pressed',tab==='web');el('appTab').setAttribute('aria-pressed',tab==='app');
+ el('rank').textContent='…';el('live').replaceChildren();el('online').textContent='En línea';
+ health()
+}
+function tables(data){
+ el('online').textContent='En línea · '+data.vivos.length;
+ for(const [id,list] of [['live',data.vivos],['rank',data.marcas]]){
+  const root=el(id);
+  root.textContent=list.length?'':id==='live'?'Sin jugadores en línea':'Todavía no hay marcas';
+  for(const [i,item] of list.entries()){
+   const row=document.createElement('article'),score=document.createElement('b'),name=document.createElement('span'),detail=document.createElement('small');
+   const game=item.modo||mode;
+   name.textContent=(id==='rank'?String(i+1).padStart(2,'0')+'   ':'')+item.nombre;
+   const progress=item.nivel?'Nv. '+item.nivel+' · '+item.avance+({dino:' m',vuelo:' pasos',vibora:' manzanas'})[game]:'Marca anterior';
+   detail.textContent=(id==='live'?titles[game]+' · ':'')+(item.estado==='menu'?'Menú':progress);
+   score.textContent=item.puntos+' pts';name.append(detail);row.append(name,score);root.append(row)
+  }
+ }
+}
+el('web').onclick=()=>{tab='web';ranking()};el('appTab').onclick=()=>{tab='app';ranking()};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>choose(b.dataset.mode));
+try{el('name').value=localStorage.getItem('kinex')||''}catch{}
+let startX=0;
+el('stage').ontouchstart=e=>startX=e.touches[0].clientX;
+el('stage').ontouchend=e=>{if(phase)return;const dx=e.changedTouches[0].clientX-startX;if(Math.abs(dx)>45)choose(games[(selected+(dx<0?1:2))%3])};
+codes();choose('dino');setInterval(()=>{if(!document.hidden)health()},2000);requestAnimationFrame(tick)
+</script></html>

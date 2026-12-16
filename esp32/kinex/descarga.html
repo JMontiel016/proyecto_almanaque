@@ -1,0 +1,20 @@
+<!doctype html><html lang="es"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Kinex32 · Android</title>
+<style>body{margin:10vh auto;max-width:400px;padding:20px;background:#091310;color:#edfaef;font:16px/1.55 system-ui}h1{font:italic 900 38px system-ui;color:#c0fa69}a{display:block;background:#c0fa69;padding:14px;color:#091310;border-radius:8px;font-weight:bold;text-align:center;text-decoration:none}p{color:#bacfc3}small{color:#61f0d1}a+a{background:none;color:#61f0d1}</style>
+<h1>KINEX32</h1><small>ANDROID · ARM64</small>
+<h2>Descargá la app</h2>
+<p>Para la primera instalación, usá internet y descargá el APK oficial. Después volvé al Wi-Fi Kinex32.</p>
+<a href="https://github.com/JMontiel016/proyecto_almanaque/releases/latest/download/Kinex32.apk">Descargar desde GitHub</a>
+<a href="/apk">Reintentar por Wi-Fi local</a>
+<p id="red">Sin internet, abrí Kinex32 en otro Android de esta red y mantené su pantalla activa. La descarga comenzará al detectar el instalador.</p>
+<script>
+let errores=0;
+setInterval(async()=>{
+ try{
+ const r=await fetch('/salud',{cache:'no-store'});
+ const d=await r.json();
+ if(d.apk)location.replace('/apk');
+ errores=0
+ }catch{if(++errores>=2)document.querySelector('#red').textContent='Volvé al Wi-Fi Kinex32 y tocá Reintentar.'}
+},4000);
+</script></html>
