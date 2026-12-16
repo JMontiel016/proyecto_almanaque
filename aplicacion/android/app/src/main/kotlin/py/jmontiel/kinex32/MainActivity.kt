@@ -3,7 +3,11 @@ package py.jmontiel.kinex32
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.net.wifi.WifiNetworkSuggestion
+import android.net.wifi.WifiNetworkSpecifier
+import android.net.Network
+import android.net.NetworkRequest
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import android.graphics.Bitmap
@@ -39,35 +43,86 @@ class MainActivity : FlutterActivity() {
                 .setBaseOptions(BaseOptions.builder().setModelAssetPath("pose_landmarker_lite.task").build())
                 .setRunningMode(RunningMode.VIDEO).setNumPoses(1).build())
     }
-    private fun abrirWifi() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            val red = WifiNetworkSuggestion.Builder()
-                .setSsid("Kinex32")
-                .setWpa2Passphrase("jugar321")
-                .build()
-            val intent = Intent(Settings.ACTION_WIFI_ADD_NETWORKS)
-                .putParcelableArrayListExtra(Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(red))
-            try {
-                startActivityForResult(intent, 3201)
-                return
-            } catch (_: android.content.ActivityNotFoundException) {
-                // El fabricante puede ofrecer únicamente la lista de redes.
-            }
-        }
+    // El ESP32 solo ofrece una red local. Android mantiene los datos móviles
+    // para el resto del teléfono mientras la app usa el enlace solicitado.
+    private val cm by lazy { getSystemService(ConnectivityManager::class.java) }
+    private var solicitud: ConnectivityManager.NetworkCallback? = null
+    private var local: Network? = null
+    private var esperandoPermiso = false
+
+    private fun ajustesWifi() {
         startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
     }
 
-    // Android puede dejar los datos móviles como ruta predeterminada sin internet.
+    private fun liberarRed() {
+        solicitud?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+        solicitud = null
+        local = null
+        cm.bindProcessToNetwork(null)
+    }
+
+    private fun abrirWifi() {
+        if (Build.VERSION.SDK_INT < 29) return ajustesWifi()
+        if (esperandoPermiso || (solicitud != null && local == null)) return
+        val permisos = if (Build.VERSION.SDK_INT >= 33)
+            arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
+        else arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
+        if (checkSelfPermission(permisos.last()) != PackageManager.PERMISSION_GRANTED) {
+            esperandoPermiso = true
+            requestPermissions(permisos, 3201)
+            return
+        }
+        liberarRed()
+        val spec = WifiNetworkSpecifier.Builder().setSsid("Kinex32")
+            .setWpa2Passphrase("jugar321").build()
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .setNetworkSpecifier(spec).build()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (solicitud !== this) return
+                local = network
+                cm.bindProcessToNetwork(network)
+            }
+            override fun onLost(network: Network) {
+                if (solicitud === this && local == network) liberarRed()
+            }
+            override fun onUnavailable() {
+                if (solicitud !== this) return
+                liberarRed()
+                if (!isFinishing && !isDestroyed) {
+                    android.widget.Toast.makeText(this@MainActivity,
+                        "Elegí Kinex32 en Wi-Fi y mantené la conexión sin internet.",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        solicitud = callback
+        try {
+            cm.requestNetwork(request, callback, ui, 35000)
+        } catch (_: RuntimeException) {
+            liberarRed()
+            ajustesWifi()
+        }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code != 3201) return
+        esperandoPermiso = false
+        if (results.lastOrNull() == PackageManager.PERMISSION_GRANTED) abrirWifi()
+        else ajustesWifi()
+    }
+
     @Suppress("DEPRECATION")
     private fun vincularRed() {
-        val cm = getSystemService(ConnectivityManager::class.java)
-        val red = cm.allNetworks.firstOrNull { n ->
+        val red = local ?: cm.allNetworks.firstOrNull { n ->
             cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
                 cm.getLinkProperties(n)?.routes?.any { it.gateway?.hostAddress == "192.168.4.1" } == true
         }
         if (cm.boundNetworkForProcess != red) cm.bindProcessToNetwork(red)
     }
-
     private var pixels = IntArray(0)
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -161,6 +216,7 @@ class MainActivity : FlutterActivity() {
             }
     }
     override fun onDestroy() {
+        liberarRed()
         worker.execute {
             if(hand.isInitialized()) hand.value.close()
             if(body.isInitialized()) body.value.close()

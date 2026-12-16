@@ -9,6 +9,8 @@ from machine import Pin, I2C, reset
 from ssd1306 import SSD1306_I2C
 from codigos import QR
 
+# Letras impresas en la placa de 30 pines. Los pulsadores cierran a GND.
+# D4 pantalla, D5 Wi-Fi/web, D18 descarga. D19, D23 y D25 son los LED.
 encender = Pin(4, Pin.IN, Pin.PULL_UP)
 cambio = Pin(5, Pin.IN, Pin.PULL_UP)
 descarga = Pin(18, Pin.IN, Pin.PULL_UP)
@@ -30,6 +32,10 @@ def conectar_oled():
             time.sleep_ms(150)
     rojo.on()
 
+# La primera instalación usa GitHub. La transferencia local requiere un Android activo.
+apk_local = False
+clientes = 0
+
 def pantalla(indice):
     global oled
     if oled is None:
@@ -38,16 +44,22 @@ def pantalla(indice):
         return
     try:
         oled.fill(0)
-        matriz = QR[indice]
+        matriz = QR[3 if indice == 1 and not apk_local else indice]
         margen = 32 - len(matriz)
         oled.fill_rect(0, 0, 64, 64, 1)
         for y, fila in enumerate(matriz):
             for x in range(len(matriz)):
                 if fila & (1 << x):
                     oled.fill_rect(margen + x*2, margen + y*2, 2, 2, 0)
-        oled.text('Kinex32', 69, 5)
-        oled.text(('1 WI-FI', '2 APK', '3 iOS')[indice], 69, 25)
-        oled.text(('RED', 'DESCARGA', 'JUGAR')[indice], 64, 45)
+        if indice == 0:
+            rotulos = ('1 WI-FI','Kinex32','jugar321','En red:'+str(clientes))
+        elif indice == 1:
+            rotulos = ('3 APK', 'ANDROID', 'WI-FI' if apk_local else 'INTERNET',
+                       'LOCAL' if apk_local else 'DATOS')
+        else:
+            rotulos = ('2 WEB','JUGAR','EN LA','WEB')
+        for i, linea in enumerate(rotulos):
+            oled.text(linea,64+(64-8*len(linea))//2,4+16*i)
         oled.show()
     except OSError:
         oled = None
@@ -161,14 +173,69 @@ async def leer(r):
         raise ValueError()
     return ruta.split('?')[0], await r.readexactly(largo) if largo and metodo=='POST' else None
 
+# Kinex32 1.3.1 ARM64. Solo se completa una transferencia del APK publicado.
+APK_BYTES = 36054635
+APK_SHA = 'd5a2ca9322054d06c618f2c9c1b6c9bb734a911112421e0770a523220bfc6d4f'
+
+async def cabecera_apk(lector):
+    if b' 200 ' not in (await lector.readline()):
+        return False
+    largo = 0
+    for _ in range(32):
+        linea = await lector.readline()
+        if linea == b'\r\n':
+            return largo == APK_BYTES
+        if not linea:
+            break
+        if linea.lower().startswith(b'content-length:'):
+            largo = int(linea.split(b':')[1])
+    return False
+
+async def entregar_apk(ip, destino):
+    """El navegador permanece en la IP de la placa durante toda la descarga."""
+    import hashlib, binascii
+    origen = None
+    iniciada = False
+    try:
+        lector, origen = await asyncio.wait_for(asyncio.open_connection(ip,8232),4)
+        origen.write(('GET /Kinex32.apk HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n'%ip).encode())
+        await origen.drain()
+        if not (await asyncio.wait_for(cabecera_apk(lector),5)):
+            return False
+        suma = hashlib.sha256()
+        faltan = APK_BYTES
+        destino.write(('HTTP/1.1 200 OK\r\nContent-Type: application/vnd.android.package-archive\r\nContent-Disposition: attachment; filename="Kinex32.apk"\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n'%faltan).encode())
+        iniciada = True
+        while faltan:
+            bloque = await lector.read(min(4096,faltan))
+            if not bloque:
+                break
+            faltan -= len(bloque)
+            suma.update(bloque)
+            # Reservar el último bloque hasta verificar el hash del archivo.
+            if not faltan and binascii.hexlify(suma.digest()).decode() != APK_SHA:
+                break
+            destino.write(bloque)
+            await destino.drain()
+            await asyncio.sleep_ms(0)
+        return True
+    except Exception:
+        return iniciada
+    finally:
+        if origen:
+            origen.close()
+            try:
+                await origen.wait_closed()
+            except OSError:
+                pass
+
 async def comprobar_apk(ip):
-    """Prueba la ruta fija del APK antes de redirigir al visitante."""
+    """Prueba la ruta fija del APK antes de ofrecer la descarga local."""
     lector, escritor = await asyncio.open_connection(ip,8232)
     try:
         escritor.write(('HEAD /Kinex32.apk HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n'%ip).encode())
         await escritor.drain()
-        linea = await lector.readline()
-        return b' 200 ' in linea
+        return await cabecera_apk(lector)
     finally:
         escritor.close()
         await escritor.wait_closed()
@@ -189,12 +256,13 @@ async def atender(r,w):
     """Una petición por conexión. Las respuestas largas usan bloques de 2 KiB."""
     try:
         ruta, cuerpo = await asyncio.wait_for(leer(r), 3)
-        if ruta == '/apk':
-            host=await localizar_apk()
-            if host:
-                w.write(('HTTP/1.1 302 Found\r\nLocation: http://%s:8232/Kinex32.apk\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'%host).encode())
-                await w.drain()
+        if ruta == '/Kinex32.apk':
+            host = await localizar_apk()
+            if host and await entregar_apk(host,w):
                 return
+            w.write(b'HTTP/1.1 303 See Other\r\nLocation: /apk?sin=1\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+            await w.drain()
+            return
         extra = ''
         if ruta in archivos:
             archivo, tipo = archivos[ruta]
@@ -276,6 +344,26 @@ async def recuperar_oled(panel):
                 oled = None
                 rojo.on()
 
+async def actualizar_qr(panel, ap):
+    """Actualizar la OLED al cambiar los clientes o la fuente del instalador."""
+    global apk_local, clientes
+    while True:
+        try:
+            if panel.visible and panel.indice == 0:
+                cantidad = len(ap.status('stations'))
+                if cantidad != clientes:
+                    clientes = cantidad
+                    pantalla(0)
+            if anfitriones or apk_local:
+                disponible = bool(await localizar_apk())
+                if disponible != apk_local:
+                    apk_local = disponible
+                    if panel.visible and panel.indice == 1:
+                        pantalla(1)
+        except (OSError, ValueError):
+            pass
+        await asyncio.sleep(2)
+
 async def vigilar(pin, numero, panel):
     # Entradas con resistencia interna. Se dispara una vez por pulsación estable.
     while True:
@@ -314,12 +402,13 @@ async def main():
         except OSError:
             rojo.on()
     ap.active(True)
-    ap.config(essid='Kinex32',password='jugar321',authmode=network.AUTH_WPA2_PSK)
+    ap.config(essid='Kinex32',password='jugar321',authmode=network.AUTH_WPA2_PSK,channel=6,hidden=False)
     try:
         ap.config(max_clients=8)
     except (ValueError,OSError):
         pass
     ap.ifconfig(('192.168.4.1','255.255.255.0','192.168.4.1','192.168.4.1'))
+    asyncio.create_task(actualizar_qr(panel, ap))
     servidor = await asyncio.start_server(atender,'0.0.0.0',80,backlog=6)
     amarillo.off()
     verde.on()

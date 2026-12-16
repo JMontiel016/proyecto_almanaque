@@ -106,6 +106,11 @@ class _Inicio extends State<Inicio> {
   Future<void> abrirWifi() async {
     try {
       await Postura.canal.invokeMethod<void>('abrirWifi');
+      if (mounted && !activo) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Aceptá Conectar a Kinex32. La sala funciona sin internet.')));
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -165,12 +170,8 @@ class _Inicio extends State<Inicio> {
     final qr = await Navigator.push<String>(
         context, MaterialPageRoute(builder: (_) => const Escaner()));
     if (!mounted || qr == null) return;
-    if (qr.trim() == wifiQR) {
-      await abrirWifi();
-      return;
-    }
-    if (servidorDeQR(qr) != panel) {
-      setState(() => estado = 'Escaneá WI-FI o JUGAR');
+    if (qr.trim() != wifiQR && servidorDeQR(qr) != panel) {
+      setState(() => estado = 'Escaneá WI-FI o WEB');
       return;
     }
     await comprobar();
@@ -222,7 +223,7 @@ class _Inicio extends State<Inicio> {
                                     'Kinex32 reúne tres desafíos arcade para jugar con el cuerpo o con la pantalla. Corré entre obstáculos, cruzá desfiladeros en vuelo o buscá una ruta en el laberinto. Cada juego tiene su propio récord.',
                                     style: nota),
                                 bloque('Antes de empezar',
-                                    'Conectate al Wi-Fi Kinex32 y elegí mantener la conexión aunque el celular avise que no hay internet. Escribí tu nombre y elegí un juego. En Android, apoyá el teléfono en vertical, permití el uso de la cámara y buscá buena luz. En iPhone, usá el código Jugar iOS y los botones de la pantalla.'),
+                                    'Conectate al Wi-Fi Kinex32 y elegí mantener la conexión aunque el celular avise que no hay internet. Escribí tu nombre y elegí un juego. En Android, apoyá el teléfono en vertical, permití el uso de la cámara y buscá buena luz. Para jugar en el navegador, escaneá WEB con la cámara del teléfono. Desde la app, los códigos WI-FI y WEB solicitan la conexión a la placa.'),
                                 bloque('Dino  /  Carrera',
                                     'Mostrá el cuerpo entero y quedate quieto un instante. Saltá con los dos pies justo antes de cada barrera. Movete a los lados para cambiar el ritmo. Cuanto más lejos llegues, más puntos sumás.',
                                     color: acentos[0]),
@@ -270,8 +271,8 @@ class _Inicio extends State<Inicio> {
                                                     Text(
                                                         [
                                                           '01  Wi-Fi',
-                                                          '02  Android',
-                                                          '03  Jugar iOS'
+                                                          '03  Android',
+                                                          '02  Jugar en la web'
                                                         ][i],
                                                         style: TextStyle(
                                                             fontWeight:
@@ -282,7 +283,7 @@ class _Inicio extends State<Inicio> {
                                                         [
                                                           'Red Kinex32\nClave jugar321',
                                                           'Descargá la app mientras otro Android tenga Kinex32 abierto.',
-                                                          'Abrí el juego en Safari.'
+                                                          'Abrí el juego en tu navegador.'
                                                         ][i],
                                                         style: nota)
                                                   ]))
@@ -599,7 +600,7 @@ class _EstadoEscaner extends State<Escaner> {
             child: Card(
                 child: Padding(
                     padding: EdgeInsets.all(16),
-                    child: Text('Apuntá al QR WI-FI o JUGAR de Kinex32.',
+                    child: Text('Apuntá al QR WI-FI o WEB de Kinex32.',
                         textAlign: TextAlign.center))))
       ]));
   @override

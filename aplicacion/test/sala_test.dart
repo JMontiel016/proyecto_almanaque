@@ -33,7 +33,7 @@ void main() {
       await t.tap(find.text('Códigos QR'));
       await t.pumpAndSettle();
       expect(find.text('01  Wi-Fi'), findsOneWidget);
-      expect(find.text('03  Jugar iOS'), findsOneWidget);
+      expect(find.text('02  Jugar en la web'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     },
         () => MockClient((r) async {

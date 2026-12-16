@@ -1,20 +1,17 @@
 <!doctype html><html lang="es"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Kinex32 · Android</title>
-<style>body{margin:10vh auto;max-width:400px;padding:20px;background:#091310;color:#edfaef;font:16px/1.55 system-ui}h1{font:italic 900 38px system-ui;color:#c0fa69}a{display:block;background:#c0fa69;padding:14px;color:#091310;border-radius:8px;font-weight:bold;text-align:center;text-decoration:none}p{color:#bacfc3}small{color:#61f0d1}a+a{background:none;color:#61f0d1}</style>
-<h1>KINEX32</h1><small>ANDROID · ARM64</small>
-<h2>Descargá la app</h2>
-<p>Para la primera instalación, usá internet y descargá el APK oficial. Después volvé al Wi-Fi Kinex32.</p>
-<a href="https://github.com/JMontiel016/proyecto_almanaque/releases/latest/download/Kinex32.apk">Descargar desde GitHub</a>
-<a href="/apk">Reintentar por Wi-Fi local</a>
-<p id="red">Sin internet, abrí Kinex32 en otro Android de esta red y mantené su pantalla activa. La descarga comenzará al detectar el instalador.</p>
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/icono.jpg"><title>Kinex32 · Android</title>
+<style>body{margin:6vh auto;max-width:400px;padding:20px;background:#10102a;color:#edfaef;font:16px/1.55 system-ui}h1{margin:8px 0;font:italic 900 38px system-ui;color:#9bff86}a{display:block;background:#9bff86;padding:14px;color:#10102a;border-radius:8px;font-weight:bold;text-align:center;text-decoration:none}p{color:#bacfc3}small{color:#53efde}a+a{background:none;color:#53efde}</style>
+<img src="/icono.jpg" width="90" height="90" style="border-radius:20px" alt=""><h1>KINEX32</h1><small>ANDROID · ARM64</small>
+<h2>Kinex32 para Android</h2>
+<a id="local" href="/Kinex32.apk">Descargar Kinex32 · 36 MB</a>
+<p id="red">Mantené el Wi-Fi Kinex32 hasta que termine la descarga. Después abrí Kinex32.apk.</p>
+<details><summary>¿No empieza la descarga?</summary>
+<p>Sin internet, otro Android conectado debe tener Kinex32 abierto. Si sos el primero, usá una red con internet o datos móviles y volvé después a Kinex32.</p>
+<a href="https://github.com/JMontiel016/proyecto_almanaque/releases/latest/download/Kinex32.apk">Descargar con internet</a>
+</details>
 <script>
-let errores=0;
-setInterval(async()=>{
- try{
- const r=await fetch('/salud',{cache:'no-store'});
- const d=await r.json();
- if(d.apk)location.replace('/apk');
- errores=0
- }catch{if(++errores>=2)document.querySelector('#red').textContent='Volvé al Wi-Fi Kinex32 y tocá Reintentar.'}
-},4000);
+if(location.search==='?sin=1'){
+ document.getElementById('red').textContent='No se encontró la versión actual en la red. Abrí Kinex32 en otro Android y volvé a tocar Descargar.';
+ document.querySelector('details').open=true;
+}
 </script></html>
